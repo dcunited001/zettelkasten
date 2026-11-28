@@ -41,21 +41,7 @@ address spaces to sample/quantify the affects of design pattners. I don't have
 "private BGP exchange or virtual private BGP exchange" problems, but what I'd
 like to do is a version of similar patterns, limited to private address space.
 
-* Overview
-
-Vyos likely provides a lot of similar functionality to the auto-generated
-"floating rules" of OPNSense, which are reconsituted (I believe) whenever the
-firewall is restarted/reloaded. There are many jinja =*.j2= templates generating
-=nftables= in a manner similar to the =php= code generating OPNSense fw rules.
-
 ** Org Babel
-
-Anyways, here I'm going to generate templates that reflect the following. I'll
-generate a mix of the CLI and DSL:
-
-+ The logic of the OPNSense floating firewall rules, so that they can be used to
-  modify state of a running VyOS firewall.
-+ Patterns for Network-essential services; NTP, DNS, DNSsec, DHCP, DHCPv6
 
 I'm using some of =org-babel='s features, which means this workflow depends on
 environment-specific features, which I don't have time to containerize/etc. If
@@ -67,6 +53,25 @@ included in:
 
 The links don't work in github (and much of the Org content like headers aren't
 exported into HTML, so that's confusing)
+
+* Overview
+
+Vyos likely provides a lot of similar functionality to the auto-generated
+"floating rules" of OPNSense, which are reconsituted (I believe) whenever the
+firewall is restarted/reloaded. There are many jinja =*.j2= templates generating
+=nftables= in a manner similar to the =php= code generating OPNSense fw rules.
+
+** Approach
+
+Anyways, here I'm going to generate templates that reflect the following. I'll
+generate a mix of the CLI and DSL:
+
++ The logic of the OPNSense floating firewall rules, so that they can be used to
+  modify state of a running VyOS firewall.
++ Patterns for Network-essential services; NTP, DNS, DNSsec, DHCP, DHCPv6
+
+Some useful tools are available on a running VyOS instance. Ideally, you'd use
+these in an python environment, container, VM or isolated router.
 
 ** VyOS DSL
 
@@ -89,8 +94,9 @@ So, I will likely generate jinja templates that emit VyOS conf.
 
 * Auto Filter Rules
 
+** Auto Filter Rules
 
-***** TODO More Auto Filter Rules
+****** TODO More Auto Filter Rules
 
 + Lockout Rules: these use the =<sshlockout>= alias=
 + Virus Prot: these use the =<virusprot>= alias=
@@ -101,7 +107,7 @@ So, I will likely generate jinja templates that emit VyOS conf.
 + block private networks inbound to firewall
 
 
-** Default state tracking
+*** Default state tracking
 
 #+name: opnAllowTrackedSessions
 #+begin_example yaml
@@ -123,25 +129,10 @@ filter:
         any: true
 #+end_example
 
-** RFC4890: ipv6-imcp6
+*** RFC4890: ipv6-imcp6
 
 #+name: opnAllowRFC4890
 #+begin_example yaml
-    # ipv6-icmp6[1,2,135,136]: (*) -in/out-> (*)
-    - type: pass
-      interface: all
-      ipprotocol: inet6
-      statetype: keep
-      descr: 'RFC4890: ipv6-icmp6[1,2,135,136]: (*) -in/out-> (*)'
-      # direction: in/out
-      floating: yes
-      quick: true
-      protocol: ipv6-icmp6
-      icmp6-type: 1,2,135,136
-      source:
-        any: true
-      destination:
-        any: true
     # ipv6-icmp6[128,129,133,134,135,136] -> out
     # (self) -out-> (all-nodes,link-local)
     - type: pass
@@ -158,6 +149,21 @@ filter:
         network: (self)
       destination:
         network: fe80::/10,ff02::/16
+    # ipv6-icmp6[1,2,135,136]: (*) -in/out-> (*)
+    - type: pass
+      interface: all
+      ipprotocol: inet6
+      statetype: keep
+      descr: 'RFC4890: ipv6-icmp6[1,2,135,136]: (*) -in/out-> (*)'
+      # direction: in/out
+      floating: yes
+      quick: true
+      protocol: ipv6-icmp6
+      icmp6-type: 1,2,135,136
+      source:
+        any: true
+      destination:
+        any: true
     # ipv6-icmp6[128,129,133,134,135,136]
     # (all-nodes) -in-> (all-nodes,link-local)
     - type: pass
@@ -208,7 +214,7 @@ filter:
         network: fe02::/16
 #+end_example
 
-** Block all targeting port 0
+*** Block all targeting port 0
 
 #+begin_example yaml
     - type: block
@@ -239,7 +245,7 @@ filter:
         port: 0
 #+end_example
 
-** Block private networks
+*** Block private networks
 
 #+begin_example yaml
     - type: block
@@ -266,4 +272,4 @@ filter:
         any: true
 #+end_example
 
-** Interface Configuration
+*** Interface Configuration

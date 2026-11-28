@@ -17,4 +17,180 @@
 
 *** Origin Cube
 
-+ Seems to be =2" x 2"=
++ =2" x 2"= size can be adjusted.
++ The flavor text is "Cube Of All Time" ... which is hilarious.
+  - CAD origin interfaces basically reconstruct a scene graph ... but it's a bit
+    more complicated. In a game engine's scene graph, mismatched transforms will
+    look buggy. But for CAD, your feature timeline will just be red and angry.
+  - There are other tricks to get Onshape to "auto-mate" at part origins, but
+    they involve more document edits, which can be confusing if not done in a
+    uniform way. This just gets it right like 95% of the time (I think...)
+  - Thus, the cube of all time (I think that's the joke). It's probably not
+    going to change much.
+
+**** Basics
+
+[[https://frcdesign.org/best-practices/assembly-setup/#the-origin-cube][FRC Design Assembly Setup: Process For Inserting Parts]] summarizes it, but
+knowing nothing about onshape still left me a bit confused.
+
++ Import into a part studio for a group of parts. Needs to be first in the
+  timeline (doesn't need to be inserted first, per se, AFAIK ... but it's
+  possible that it does)
++ Import PS into assembly
+  - Add PS to Assembly. Origin Cube comes with.
+  - Select only OC and the imported parts. Then click _Group_. Name the group.
+  - Select the group, ensure its OC is selected. Click _Fastener Mate_.
+    - This step is confusing.
++ Also useful to group imported parts.
+
+#+begin_quote
+Q: Origin cube is great... but also a hassle. When is it specifically,
+necessary?
+#+end_quote
+
+In PS, hide Origin Cube under =Parts (n)=. Otherwise it's annoying AF and
+impossible to not select. (when this isn't done, it can't be hidden)
+
+**** Importing STEP or STL
+
+These are often a PITA to extract dimensions from. You have choices:
+
++ Synthesize dimensions
+  - not constant, but also not manual. Like a mathematically derived dimension
++ Extract dimensions from STEP (pita)
+  - via a script, an external program or external database (like metadata that
+    may come with FRCDesign parts)
++ Measure dimensions
+  - measure manually, add constant values in a PartStudio/Document somewhere
+  - probably a variable. But watch out... these dimensions have a lot of
+    downstream dependent features, possibly in another document.
+  - This problem will be an issue anywhere in CAD, but especially for externally
+    derived dimensions (depending on how you set up constraints)
++ "Derive" dimensions ()
+  - semantically overlaps with another Onshape feature name: Derived part (or
+    thingy)
+  - (... feature is also overloaded with meaning.)
+
+***** Attempt One: Transform Part over to PS Origin.
+
+(attempt zero was an STL...)
+
+Transformed the imported from sketch to origin. This first left all my STEP
+parts hanging in thin air...
+
+This creates dependency cycles later on.
+
+- i can't change the driving sketch. I can't base much on the driving sketch (it
+  can't be reused for geometry in the main assembly)
+- Most dependent downstream sketches/features in this PS will end up having a
+  dependency on the "Transform-driving" sketch.
+
+***** Attempt Two: just mate the origin cube.
+
+Instead just create a mate connector on the bottom of the PCB and mate it to
+origin cube.
+
+***** Attempt Three: Do not "use"
+
+lol. I wish i knew when it worked well
+
+***** Attempt Four: Manual sketches
+
+Keep it simple. One master sketch (or PS for master sketches?)
+
+that's really more difficult than it sounds
+
+Anyways, many disorganized sketches led to unexpected lack of constraints (or
+brittle constraint structure). Inventor made this more obvious early on. I think
+I'm doing it wrong.
+
+Anyways, this would suck to maintain.
+
+***** Attempt Five: Deriving sketchs from mate placement
+
+I need to learn more about CAD workflows... I tried setting mates directly on
+the STEP import, then deriving sketches from those.
+
+- Importing geometry into sketches is much easier, but they still need to be
+  defined in a single part studio.
+- Derived a sketch from STEP onto ConnectorX_2 sketch. The origins were
+  misaligned, which is tough to fix when working this way.
+- Step imports probably tax performance if used in multi-part studios, unless
+  they're merged into a single part. With derived sketches here, you end up
+  being stuck. Mate placement is probably fast, but it depends.
+- Better if the STEP is used as reference for sketches which aren't linked,
+  unless it's thinned out beforehand.
+- So, the PS that surrounds just the step import needs an interface between it
+  and the assembly or other parts. That's still a ton to think about beforehand
+  (assumptions that likely won't hold). And it creates more objects in more
+  places for each interface.
+
+- e.g. if i were create a sketch on the wall in the Case PS to place a simple
+  constraint that enables a matching mate for USB before the extrusion exists
+  (first half of the interface), then the STEP file PS also has a sketch around
+  the mate (second half of interface). the majority of the sketch could reside
+  in the Case PS, which helps... but not much
+
+Seems like there's a lot of mileage to be gained via Featurescript. Need to know
+how the parts they produce end up creating linkages/dependencices between
+PS/Assemblies.
+
+** STEP Files
++ [[https://cad.onshape.com/help/Content/Document/importing_files.htm?cshid=importforeign][Importing Files]]
+  
+*** BREP
+
+Step is a format that encodes BREP. Must be a _watertight_ "closed manifold":
+
++ All points contained within lines.
++ All lines contained within faces
++ All edges of all faces intersecting at a shared edge (or curve)
++ That covers like 98% of cases (three tetrahedrons joined by single triangle is
+  a counterexample)
++ Basically, there can be no disconnected volumes(?), faces, edges or triangles.
+  It must enclose a volume (which creates a clear interior and exterior).
+  Watertight sums it up in one word.
+
+*** [[https://forum.onshape.com/discussion/11228/importing-stp-step-file-appears-only-as-one-surface-how-to-transform-to-an-onshape-part][Broken STEP Imports]]
+
+This will happen if you join parts (when importing). You want to join parts, esp
+for electronics. Otherwise it creates 1,000 onshape parts studios...
+
+**** LLM :llmcontent:
++ Find gaps: change viewmode to _translucent_
++ Fix gaps:
+  - Remove extraneous parts (better anyways)
+  - Join with _loft_, then _fill surface_.
+
+#+begin_quote
+Thanks, LLM. You can't really edit the entities inside the "Import" step, since
+that's an "opaque morphism" in the part studio's feature timeline. It's all or
+nothing. 
+#+end_quote
+
+Uncheck "allow faulty parts." Or have onshape join everything into one imported
+part (better than 1,000 part studios.)
+
+** STL Files
+
+Triangles are evil, despicable shapes
+* 
+** Assembly Structure
+
++ Onshape depends less on origin planes
+  - Traditional CAD cares more about how the parts in an assembly connect more
+    to the assemblies
+
++ How would you approach mounting a turret where you don't know how something
+  will be connected in the end?
+  - pick some plane/aspect of the part that has symmetry
+  - how would a user intuitively approach 
+  - parts that rotate around an axis (i.e. crankshaft)
+    
+
+*** Deciding what to model first
+
++ What touches the ground? (e.g. start with chasis first)
+
++ If modeling a part that mounts a plate to a larger assembly, then start with
+  the

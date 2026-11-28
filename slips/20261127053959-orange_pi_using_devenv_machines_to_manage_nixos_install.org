@@ -1,0 +1,210 @@
+:PROPERTIES:
+:ID:       e6098ba9-dcc4-444f-9e90-47f196a28ed6
+:END:
+#+TITLE: Orange Pi: Using Devenv Machines To Manage NixOS Install
+#+CATEGORY: slips
+#+TAGS:
+
+* Roam
++ [[id:35cdd063-b646-4141-83ea-fcac8b337875][Orange Pi]]
++ [[id:2049060e-6755-4a64-b295-F7B563B41505][NixOS]]
++ [[id:14e8fb0c-abda-4175-8fca-49f7b865b7b6][Serial (i2c, ddc, term)]]
++ [[id:c7f61376-ac64-4ae6-98b9-123599cf7490][Guix Bootloader: U-Boot]]
++ [[id:95146708-4046-4cdb-a5df-e15594f17733][Bootloader]]
++ [[id:708d6f59-64ad-473a-bfbb-58d663bde4f0][IoT]]
+
+* TLDR
+
+#+begin_quote
+Never buy an ARM-based PoS wonder-widget packed full of proprietary garbage
+that's suspiciously underpriced. This thing has been out for like 5 years and
+maybe the worst possible thing that could happen: suddenly, I actually have ONNX
+problems.
+#+end_quote
+
+Well... maybe this is changing.
+
++ From collabora.gitlab.com [[https://gitlab.collabora.com/hardware-enablement/rockchip-3588/notes-for-rockchip-3588/-/blob/main/mainline-status.md][hardware-enablement/rockchip-3588
+  mainline-status.md]]. also, see the [[https://gitlab.collabora.com/hardware-enablement/rockchip-3588/notes-for-rockchip-3588/-/blob/main/mainline-status.md?blame=1][git blame]].
+
+* Resources
+
+** Devenv
+See [[https://github.com/cachix/devenv/pull/3375][cachix/devenv#3375]] and [[https://github.com/cachix/devenv/tree/machines-cloud-images/examples/machine-images][examples/machine-images]]
+- bundles a devenv environment inside of a GCP/AWS image
+
+** Disko
+
++ [[https://github.com/NixOS/nix-security-tracker/blob/e0c9f3340859ddd6ebcc8941fdfa063074acc30c/infra/dedicated/disko.nix#L24][disko: provision microvms on zfs]]. very self-contained.
+  - has [[https://github.com/NixOS/nix-security-tracker/blob/e0c9f3340859ddd6ebcc8941fdfa063074acc30c/infra/terraform.tf#L44][terraform.tf]] for just the resources on hetzner
+
+OPI 5+
+
++ [[https://codeberg.org/matthewcroughan/matthew-hardware/src/commit/3ce62b02f6f278cb98fc7ef3c5c2a9cca59c2163/rk3588-rock-5b-plus/disko.nix#L11][a ZFS layout that embeds uboot without idbloader.bin]]
++ Support for a [[https://codeberg.org/matthewcroughan/matthew-hardware/src/commit/3ce62b02f6f278cb98fc7ef3c5c2a9cca59c2163/rk3588-rock-5b-plus/default.nix#L11][UEFI image based on systemd-repart]]
+  - [[https://codeberg.org/matthewcroughan/matthew-hardware/src/commit/3ce62b02f6f278cb98fc7ef3c5c2a9cca59c2163/common/generic-uefi-image.nix#L1][common/generic-uefi-image.nix]] supporting repart.nix
+
+** rk3588
+
++ [[https://github.com/0x0013/nixos-rk3588][0x0013/nixos-rk3588]] (fork of [[https://github.com/gnull/nixos-rk3588][gnull/nixos-rk3588]])
+  + contains examples
+  +  cross-compilation
++ [[https://github.com/ryan4yin/nixos-config-sb][ryan4yin/nixos-config-sb]]: Example configs (original nixos-rk3588 author)
+
+*** Cross Compilation
++ See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/examples/mali-opencl/README.md?plain=1#L31][examples/mali-opencl]] from 0x0013's fork. GPU firmware
++ See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/modules/boards/base.nix#L5][modules/boards/base.nix]] for supported FS/modules in early boot stages
+
+*** Flake Structure
+
+This would be handy to explain for noobs.
+
++ nixosModules :: common utilities for configurating
+  - boards :: like a HAL that specifies requirements for each SBC using common
+    abstractions. each board has a module extending from =modules/boards/base.nix=
+    and it connects the devicetree, kernel, kernel boot params and
+    board-specific firmware packages. (e.g. =pkgs/orangepi-firmware.nix= which
+    isn't a flake output)
+  - formats :: uses [[https://github.com/nix-community/nixos-generators][nix-community/nixos-generators]]. these specify EFI image
+    requirements AFAIK. For UEFI =edk2-rk3588= needs to be compiled separately,
+    then flashed to SPI.
++ nixosConfigurations :: each =hostPlatform.system= gets outputs for:
+  - mali-g610-opencl :: the GPU (no cross target? idk yet)
+  - rawEfiImage :: an EFI image for each board (no cross targets)
+  - sdImage :: an SD image for each board (with cross targets)
+
+#+begin_verse
+├───checks
+│   └───{x86_64,aarch64}-{linux,darwin}
+├───devShells 
+│   └───{x86_64,aarch64}-{linux,darwin}
+│       └───{default,fhsEnv}
+├───nixosConfigurations
+│   ├───cm3588-nas{,-cross,-uefi} 
+│   ├───nanopc-{t6,t6-lts,r6c,r6s}{,-cross,-uefi} 
+│   ├───orangepi5{,b,plus,pro}{,-cross,-uefi}
+│   ├───rock5a{,-cross,-uefi}
+├───nixosModules
+│   ├───boards
+│   ├───formats
+│   ├───mali-g610-opencl
+│   ├───orangepi5
+│   ├───orangepi5b
+│   ├───orangepi5plus
+│   └───rock5a
+└───packages
+    └───{x86_64,aarch64}-{linux,darwin}
+        ├───mali-g610-opencl
+        ├───rawEfiImage-cm3588-nas
+        ├───rawEfiImage-nanopc-{t6,t6-lts,r6c,r6s}
+        ├───rawEfiImage-opi5{,b,plus,pro}
+        ├───rawEfiImage-rock5a
+        ├───sdImage-cm3588-nas{,-cross}
+        ├───sdImage-nanopc-{t6,lts,r6c,r6s}{,-cross}
+        ├───sdImage-opi5{,b,plus,pro}{,-cross}
+        └───sdImage-rock5a{,-cross}
+#+end_verse
+
+The kernel build is defined in [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/pkgs/kernel/vendor.nix#L1][pkgs/kernel/vender.nix]]... but it's still stuck on
+=rk-6.1-rkr7.2= ... which is why i was going through this nonsense. I thought it
+meant that I had a newer kernel that also had all the hardware capabilities...
+~$@!$%*~. Apparently newer kernels support better features without all this
+fuckery. See [[https://blog.armbian.com/github-highlights-41/][Armbian Weekly Digest 9/7/2026]]
+
+*** Using the flake
+
+The =sdImage= and =rawEfiImage= outputs all hardcode UUID ... see below about
+=rootPartitionUUID=.
+
++ it's critical to understand how to customize them. If i understand properly,
+  unless you do some deeper customization, you can't just use these SD/EFI
+  outputs except to bootstrap a board (which is super useful as is).
+  - I was expecting a few bundles of drivers/blobs that i could pack into an
+    image. This is how it is in Guix.
+  - The firmware for boards isn't exposed as a package output ... though i guess
+    it necessitates a kernel rebuild (or smtn idk). if so, just building that
+    blob doesn't help much.
+
+So then, you'll need a basic =nixosConfiguration= with flake inputs.
+
++ Then you take the pieces in =my-sbc.sdImage= and =mysbc.core= -- the =nixosModules=
+  outputs, not =packages=.
++ Because of how =nixos-rk3588= uses other flakes and needs to refer to nixpkgs in
+  some =specialArgs= way, then you'll need =specialArgs= somewhere. This would've
+  been more =nix=-problems than i could handle without LLM.
+
+After understanding that, then it's fairly simple. The way the flake exposes all
+the rk3588 configuration in one place is actually what you need, I guess.
+
+#+begin_src shell
+# see where the kernel build process is stuck
+pgrep -fa qemu | sed -E 's/ -/\n   -/g'
+#+end_src
+
+**** Some difficult aspects, for me. 
+
+I kept going in circles:
+
++ how to interface with flake's code from my +project+ dotfiles?
++ spent too much time on U-Boot.
++ specification of a system where the tinkering is flexible/repeatable req.
+  being smart about how disk/hw is used (and how network/ssh/etc are configured)
+  - until I have more confidence in the longevity of that =nixosConfuration=, the
+    hardware and it's codebase... without knowing that, I don't want to start
+    putting services/applications on there and later needing to manage the
+    data/backups.
++ I'm also not working in a stable network. time limitaions were also a problem
+  - different networks? different IPs and configs for tooling (my setup isn't
+    mature yet)
+  - UART helped a ton, but i needed to buy something to get =1500000 baud=
+
+I finally created a separate project to simplify things, since i want my network
+to be distinct anyways.
+
+**** Feeding the pets
+
+For me, these are definitely pets, not cattle
+
++ Once you have a board running, you'll need its =nixosConfiguration= to live
+  somewhere. Once you break out the config, then you need to piece apart the
+  =sdImage= output from the flake into its appropriate configuration pieces.
+  - When using =disko= to provision disks, this is tricky. All of the =sdImage=
+    outputs AFAIK feed ~let rootPartitionUUID="123"~ into the invocation of the
+    =sdImage= module. EFI doesn't quite do this. This may effectively be
+    downstream from some u-boot peculiarities that I don't understand (i.e.
+    u-boot may not have flexible config for specifying boot device at runtime)
+  - So the design of your =nixosConfiguration= corresponding to the board needs to
+    carry around the =rootPartitionUUID= unless =kernelParams= may be adapted some
+    other way.
++ Builds are expensive
+  - Req. cross-comp or multiarch buildfarms. This has networking consequences --
+    cache/services must be managed and network-state must provide certain
+    routes/options. The latter is critical if your IoT devices are out there
+    IoT'ing in the real world.
+  - Also req. firmware which can't be distributed via cachix (and AFAIK,
+    necessitates kernel rebuild).
+  - What requires a kernel rebuild? ... idk. But you'll wanna pin that shit real
+    quick. I have =16 vCPUs= building on =x86_64= and it's been going =120 minutes=
+    (and will probably fail, at least after install/boot.)
+  - TLDR: think a bit about how upgrades will proceed and which parts of their
+    builds can be locked down to be reproduced (i.e. commit to one SBC hardware
+    package with one firmware/drivers profile)
++ Later, your project needs a concept of board/system state that also tracks the
+  =flake.lock= status -- in nixos/guix deployments, channels exist in git/projects
+  but also exist out in the wild; in project checkouts, systems, lockfiles.
+  - To get simpler reproducibility, you may consider a channels workflow.
+  - You'll also need telemetry, since as "dimension/feature" the flake/channel
+    status exists across the network. Running =nix flake update= in the git repo
+    can blow up.
+  - You'll need a control plane. And a means of tracking IoT-thing-specific
+    configuration details (UUID, host keys, flake state, MACs, etc)
++ iPXE would help, but requires managing =pixiecore=, at least for a consistent
+  starting =nixos-install= image.
+  - The image needs SSH keys and you need to worry about the hostkeys lifecycle.
+    This gets simpler if you just bite the bullet and figure out sops-nix (I
+    think). See [[https://github.com/EmergentMind/nix-config-starter/blob/cacec719a440ca610a7a4ce0f667608b88ebe2e6/nixos-installer/README.md][EmergentMind/nix-config nixos-installer/README.md]]
+  - If building images in the cloud, there are tons of tools to manage the
+    initial booted image. For =devenv machines install $host= against an FHS
+    target, then even cloud config would give you the tools needed to shove SSH
+    into a box (which is the most fucking annoying thing to need to do as a
+    "poor bare metal tiny tim")

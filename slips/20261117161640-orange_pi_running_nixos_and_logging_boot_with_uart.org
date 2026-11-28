@@ -1,0 +1,138 @@
+:PROPERTIES:
+:ID:       0e570e20-8845-4b82-8729-f533395d6fb1
+:END:
+#+TITLE: Orange Pi: Running NixOS And Logging Boot With UART
+#+CATEGORY: slips
+#+TAGS:
+
+* Roam
++ [[id:35cdd063-b646-4141-83ea-fcac8b337875][Orange Pi]]
++ [[id:2049060e-6755-4a64-b295-F7B563B41505][NixOS]]
++ [[id:14e8fb0c-abda-4175-8fca-49f7b865b7b6][Serial (i2c, ddc, term)]]
++ [[id:c7f61376-ac64-4ae6-98b9-123599cf7490][Guix Bootloader: U-Boot]]
++ [[id:95146708-4046-4cdb-a5df-e15594f17733][Bootloader]]
++ [[id:708d6f59-64ad-473a-bfbb-58d663bde4f0][IoT]]
+  
+* Resources
++ See [[https://github.com/gnull/nixos-rk3588/blob/main/Debug.md][gnull/nixos-rk3588 Debug.md]]
+
+** Pixiecore
+
++ [[https://github.com/leigh-hackspace/infrastructure-nix-flake/blob/main/justfile][leigh-hackspace/infrastructure-nix-flake]]: justfile scripts boot
+  - requires NFS... [[https://github.com/leigh-hackspace/infrastructure-nix-flake/blob/main/machines/pi-room-sys/netboot.nix][machines/pi-room-sys/netboot.nix]]
+  - run =just pxe-client-{uefi,bios}=... there are [[https://github.com/leigh-hackspace/infrastructure-nix-flake/tree/main/machines/pi-room-sys#testing-a-boot-without-a-board][qemu test scripts]]. VLANs are
+    hardcoded. can't deepdive pxe right now...
+
+* Install
+
+** Validate OrangePi State
+
++ Boot over UART with no bootable media (or escape to u-boot shell)
++ Validate that SPI u-boot actually booted
++ Then use =version= command to see what SPI u-boot thinks built SPI u-boot
+  
+** Armbian Imager
+
+This is a nice flow for noobs.
+
++ Bundled as an app-image that doesn't run on nixos for some reason. IDK. I ran
+  on arch.
++ Picks absolute +safest+ SLOWEST block size. It took 45 minutes to write 300MB.
++ I burnt the most recent arbian image with gnome desktop.
++ The image burnt onto the SD card is stateful, but unless the initial setup
+  completes, it will rerun
+  - Over UART, goes right into user setup.
+  - NTP failed, giving location =null=, failing locale generation...
++ After that, ran =armbian-install= for =ncurses= that writes to  =MTD= SPI flash.
+  - Here, can choose to install armbian to eMMC
+
+After =u-boot= to =SPI= flash is complete, unplug power
+
+** Pre-NixOS
+
+Could get =devenv= to launch an installer on an FHS distro, as long as it's
+possible to =ssh= as =root= to run =kexec=. This works with a generic image, but
+
++ I don't want to modify the initial =pre-nixos= machine image if it results in
+  cross-compilation. Just adding ssh +won't+ shouldn't, but it _will_ repack the
+  image.
++ Requires SSH is setup for root (had this working on my photonvision install)
++ =devenv machine install= will leave you stranded without SSH, unless you modify
+  intended NixOS target image. i.e
+  - either bootstrap from a generic =kexec= image (may require the =pre-nixos=
+    system) or use the standard installer
+  - in either case, you also need details for the intial first generation of the
+    intended image to install (including =disko=, which means longer builds as
+    =/nix/store= state gets blown away) -- otherwise, =devenv machine= can't manage
+    via SSH
+
+*** Bundle into sneakernet image
+Instead, just added a partition to the standard NixOS ARM console installer for
+SSH keys, since UART is available. So then I boot that from SD, juggle a few
+files, start =sshd= and then have =devenv= cross-compile the image on the machine.
+
+*** installing with =kexec=
+
+... nevermind. If I boot the SD, then that's where =/nix/store= lives. I guess
+=devenv machine install= would get a new =/nix/store= after =kexec= ... but idk.
+
+I would rather just =kexec= to install once, then start from the =eMMC= disk I plan
+to boot from.
+
+* Devenv and Just
+
++ Wanted to try =just= tasks with =devenv=, since these aren't file-based targets
+
+* UART Setup
+
++ screen -L -Logfile uartlog /dev/tty0USB 1500000 :: will fail if the device
+  power cycles. wrap the call in a =while= with =sleep=.
++ minicom -D /dev/ttyUSB0 -b 1500000 -C uartlog :: remains online when the
+  device connects/disconnects. I didn't realize that this session handling is
+  like a primary distinguishing feature for serial connection usage.
+  - technically FTDI USB tty device is always available while it's plugged in
+
+** Permissions
+
+See [[id:4e7c1b11-35a3-4e4f-b75f-1a015734d251][Arch: Use =dialout= instead of =uucp= for specific devices]].
+
+#+begin_src conf
+ACTION!="add|change", GOTO="serialdialout"
+
+ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000a", GROUP="dialout"
+ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", GROUP="dialout"
+
+LABEL="serialdialout"
+#+end_src
+
+** Logs
+
++ TODO: how to remove the binary encoding from =-Logfile uartlog=?
+
+*** Info
+
++ Whether it's =u-boot= or =UEFI=
++ For OrangePi: logs probing =pinctrl=
+
+**** OrangePi
+
+For OrangePi: gives info into hardware/driver initialization, which is otherwise
+kinda difficult to assert:
+
++ Level of hardware support in Armbian derivatives vs. Official Images
++ Whether & how distros that repackage drivers from =.deb= sources fetch
+  the required proprietary blobs for specific features
+  
+*** Diffing
+
+The logs can be diffed if the relative timestamps are removed
+
+#+begin_src sh
+diff <(cat -e armbian.uart.log) <(cat -e photonvision.uart.log)
+#+end_src
+
+A bit tough to do reliably
+
+
+
+
