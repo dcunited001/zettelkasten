@@ -13,23 +13,28 @@
 + [[id:95146708-4046-4cdb-a5df-e15594f17733][Bootloader]]
 + [[id:708d6f59-64ad-473a-bfbb-58d663bde4f0][IoT]]
 
-* TLDR
-
-#+begin_quote
-Never buy an ARM-based PoS wonder-widget packed full of proprietary garbage
-that's suspiciously underpriced. This thing has been out for like 5 years and
-maybe the worst possible thing that could happen: suddenly, I actually have ONNX
-problems.
-#+end_quote
-
-Well... maybe this is changing.
+* Resources
 
 + From collabora.gitlab.com [[https://gitlab.collabora.com/hardware-enablement/rockchip-3588/notes-for-rockchip-3588/-/blob/main/mainline-status.md][hardware-enablement/rockchip-3588
   mainline-status.md]]. also, see the [[https://gitlab.collabora.com/hardware-enablement/rockchip-3588/notes-for-rockchip-3588/-/blob/main/mainline-status.md?blame=1][git blame]].
 
-* Resources
+** Devicetree
+
++ [[https://dt.kernelnoise.com/][dt.kernelnoise.com]]
+
+** rk3588
++ [[https://github.com/0x0013/nixos-rk3588][0x0013/nixos-rk3588]] (fork of [[https://github.com/gnull/nixos-rk3588][gnull/nixos-rk3588]])
+  + contains examples
+  +  cross-compilation
++ [[https://github.com/ryan4yin/nixos-config-sb][ryan4yin/nixos-config-sb]]: Example configs (original nixos-rk3588 author)
+
+*** Cross Compilation
++ See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/examples/mali-opencl/README.md?plain=1#L31][examples/mali-opencl]] from 0x0013's fork. GPU firmware
++ See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/modules/boards/base.nix#L5][modules/boards/base.nix]] for supported FS/modules in early boot stages
+
 
 ** Devenv
+
 See [[https://github.com/cachix/devenv/pull/3375][cachix/devenv#3375]] and [[https://github.com/cachix/devenv/tree/machines-cloud-images/examples/machine-images][examples/machine-images]]
 - bundles a devenv environment inside of a GCP/AWS image
 
@@ -44,18 +49,1186 @@ OPI 5+
 + Support for a [[https://codeberg.org/matthewcroughan/matthew-hardware/src/commit/3ce62b02f6f278cb98fc7ef3c5c2a9cca59c2163/rk3588-rock-5b-plus/default.nix#L11][UEFI image based on systemd-repart]]
   - [[https://codeberg.org/matthewcroughan/matthew-hardware/src/commit/3ce62b02f6f278cb98fc7ef3c5c2a9cca59c2163/common/generic-uefi-image.nix#L1][common/generic-uefi-image.nix]] supporting repart.nix
 
-** rk3588
+* Devenv
 
-+ [[https://github.com/0x0013/nixos-rk3588][0x0013/nixos-rk3588]] (fork of [[https://github.com/gnull/nixos-rk3588][gnull/nixos-rk3588]])
-  + contains examples
-  +  cross-compilation
-+ [[https://github.com/ryan4yin/nixos-config-sb][ryan4yin/nixos-config-sb]]: Example configs (original nixos-rk3588 author)
+** Machines
 
-*** Cross Compilation
-+ See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/examples/mali-opencl/README.md?plain=1#L31][examples/mali-opencl]] from 0x0013's fork. GPU firmware
-+ See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/modules/boards/base.nix#L5][modules/boards/base.nix]] for supported FS/modules in early boot stages
+*** Devicetree
 
-*** Flake Structure
+**** Extracting Differences
+
+Since I have both a =vendor= image and an =upstream-7.3.4= image running (and since
+these are concurrently sharing the same =/nix/store=), I can extract and compare
+the =*.dtb= files for similar boards from different kernel versions.
+
+#+begin_src shell
+vendornix=ikglnrp050dr4phmpm6ryc4pwn3wzxk7
+upstreamnix=6ww54q4766pfhdyw8ygj7d4g5x6pj6zr
+sbcname=rk3588-orangpi-5
+scp -F .ssh/config "${myhost}deploy:/nix/store/${upstreamnix}-linux-7.3.4/dtbs/rockchip/${sbcname}-*.dtb" \
+    ".machines/${myhost}/dtb-7.3.4/"
+scp -F .ssh/config "${myhost}deploy:/nix/store/${vendornix}-k/dtbs/rockchip/${sbcname}-*.dtb" \
+    ".machines/${myhost}/dtb-vendor/"
+
+pushd ".machines/${myhost}"
+nix shell nixpkgs#dtc
+
+# convert to dts, to diff
+for f in dtb-7.3.4/*.dtb; do dtc -I dtb -O dts -o $f.dts $f; done
+for f in dtb-vendor/*.dtb; do dtc -I dtb -O dts -o $f.dts $f; done
+#+end_src
+
+Less useful than I thought to diff large gaps and separate DTS provenance.
+
+*** Provenance
+
+This is in =/var/lib/devenv-machines/current.json=
+
+#+begin_example yaml
+version: 1
+id: deployment-quka4Usvc49ACrColeUhN8Jz
+operation: deploy
+phase: succeeded
+previousSystem: /nix/store/hlgww3vxnw42bf70a7n0wx45jaf4b87k-nixos-system-nixos-26.11pre-git
+requestedSystem: /nix/store/yvk7kbq71mklqygv8948l2prxdfviiwn-nixos-system-nixos-sd-card-26.11pre-git
+bootId: b4731ce9-bd86-46c1-a3d2-d335988cff3a
+deadline: 386.787351157
+expectedSystem: /nix/store/hlgww3vxnw42bf70a7n0wx45jaf4b87k-nixos-system-nixos-26.11pre-git
+expectedProfile: /nix/store/dv1i0rnyfnfxdn7rs6laxka7l9x7l3hd-nixos-system-nixos-sd-card-26.11pre-git
+#+end_example
+
+Also useful: =/run/current-system/boot.json=
+
+#+begin_example yaml
+org.nixos.bootspec.v1:
+  init: /nix/store/hlgww3vxnw42bf70a7n0wx45jaf4b87k-nixos-system-nixos-26.11pre-git/init
+  initrd: /nix/store/wj727ah9xxhk220qzkl37zjnsvw9j8cd-initrd-k/initrd
+  kernel: /nix/store/ikglnrp050dr4phmpm6ryc4pwn3wzxk7-k/Image
+  kernelParams:
+    - root=UUID=14e19a7b-0ae0-484d-9d54-43bd6fdc20c7
+    - rootfstype=btrfs
+    - rootwait
+    - earlycon
+    - consoleblank=0
+    - console=ttyS2,1500000
+    - console=tty1
+    - cgroup_enable=cpuset
+    - cgroup_memory=1
+    - cgroup_enable=memory
+    - swapaccount=1
+    - root=fstab
+    - loglevel=7
+    - lsm=landlock,yama,bpf
+  label: NixOS Zokor 26.11pre-git (Linux 6.1.172)
+  system: aarch64-linux
+  toplevel: /nix/store/hlgww3vxnw42bf70a7n0wx45jaf4b87k-nixos-system-nixos-26.11pre-git
+org.nixos.nixos-init.v1:
+  env_binary: /nix/store/jw0lpdmxdr8ixp4a0hmjpvdg4r6y7p35-coreutils-9.12/bin/env
+  firmware: /nix/store/yz9kjjvggs7smiqqzznf6270bidw8zpn-firmware/lib/firmware
+  modprobe_binary: /nix/store/52n2ing0f4sra7rlv9l10g0ns7rmi679-kmod-31/bin/modprobe
+  nix_store_mount_opts:
+    - x-initrd.mount
+    - ro
+    - nodev
+    - nosuid
+  sh_binary: /nix/store/x5b3k5pnynrjijw5bzvqrcbdhi5p81d3-bash-interactive-5.3p20/bin/sh
+#+end_example
+* Issues
+
+** Nixos
+*** Disko
+
+This is incompatible with =sd-image.nix=, which is intended for installation media
+and portiable appliance images. (that would boot slowly if on old SD cards)
+
+**** Conflicts with =sd-image=
+
+disko is incompatible with this... =sdImage= may also have be completely
+unnecessary (since i'm not using that u-boot, which i knew...). If so, the
+complications definitely just cost me like 20 hours of time over two-ish days...
+
+#+begin_example log
+error: The option `fileSystems."/".fsType' has conflicting definition values:
+- in `/nix/store/n9hqqbv2crm580dpvrays05gihz2i46c-source/module.nix': "btrfs"
+- In `/nix/store/xxf7z4ziia7hlfbccd7xk4fc5qx2mvi2-source/nixos/modules/installer/sd-card/sd-image.nix': "ext4"
+Use `lib.mkForce value` or `lib.mkDefault value` to change the priority on any of these definitions.
+#+end_example
+
++ fileSystems."/".fsType = lib.mkForce "btrfs" :: sd-image expects to make ext4
+  things, but this creates duplicate mounts.
++ fileSystems."/".device = lib.mkForce "/dev/disk/by-..." :: this will
+  definitely conflict
+
+=rootPartitionUUID doesn't= quite do the same thing in sd-image.nix as it does in
+=nixos-rk3588=. IDK whether it would cause a labeling issue here though.
+
++ fileSystems."/".device = lib.mkForce rootPartitionUUID :: may not produce the
+  intended effects in =sd-image.nix=
+*** Nixpkgs
+
+**** Configuring
+
+This breaks for some reason. I think it's configured externally
+
+#+begin_quote
+Your system configures nixpkgs with an externally created instance.
+`nixpkgs.config` options should be passed when creating the instance instead.
+#+end_quote
+
+#+begin_example nix
+nixpkgs.config = {
+  allowBroken = true;
+  allowUnfree = true;
+};
+#+end_example
+
+** Devenv
+*** Kexec
+
+**** On Nixos
+
+***** DHCP Issues
+
+I thought this would be simpler to start from NixOS instead of armbian, but the
+first =kexec= failed.
+
+#+begin_quote
+I was also logged into the serial port, which was a bit confusing to suddenly
+realize "the car was supposed to start falling apart around me while it rebuilds
+itself"
+#+end_quote
+
+Anyways, i logged into my router to =show arp= and saw three stale DHCP leases:
+
++ one for =enP4p6= and two for the =enP3p4...=
++ the latter I set aside for installing. so somehow the device got a second IP
+
+=lsblk= showed the files i expected to see. and =nixos-rebuild list-generations=
+looks like it thinks it's a =kexec=
+
+#+begin_quote
+Generation  Build-date           NixOS version       Kernel  Configuration Revision  Specialisation  Current
+1           1970-01-01 00:00:00  kexec-26.11pre-git  7.0.13  Unknown                 []              True
+#+end_quote
+
+Then i ran =nixos-facter=, since that hadn't happened yet.
+
+#+begin_src shell
+nix run --option experimental-features "nix-command flakes" nixpkgs#nixos-facter -- -o facter.json
+
+# from workstation
+scp -F .ssh/config theiainstall:/root/facter.json .machines/theia/facter.manual.json
+#+end_src
+
+At this point, a second attempt for =devenv machines install theia= resumed... at
+which point it picked up the original ip address.
+
+***** Remote Builders
+
+The local workstation needs =boot.binfmt.emulatedSystems = [ "aarch64-linux" ];=
+in order to build for =devenv machine install $remote_arm_host=. This requires a
+restart IIRC (like the appimage thing).
+
+****** TODO fix remote build
+
+*** SSH
+
+**** Organizing Config/Keys
+
++ I think the =sops-nix= approach to managing host keys helps reduce some of the
+  sprawl of keys/configs
++ I wanted to lightly try ...
+
+*** nixos-rk3588
+
+Ran into some problems getting the flake to work.
+
+#+begin_example nix
+# Once i had been clued into the need for specialArgs, this didn't work
+specialArgs.rk3588 = {
+  inherit (inputs) nixpkgs;
+  inherit pkgsKernel;
+};
+#+end_example
+
+
++ It required passing specialArgs, otherwise the =nixpkgs= reference evaluating in
+  the flake input didn't permit =nixpkgs.lib.nixosSystem= (only exposed at the
+  top-level nixpkgs reference)
+
+#+begin_example nix
+    # quick = let rk3588 = import inputs.nixos-rk3588 {  }; # won't evaluate (can't find file)
+    # foo = "bar"; # rk3588.nixosConfigurations;
+    # in { testfdsa = "${ foo }"; }
+{
+    quick = let rk3588 = import inputs.nixos-rk3588 { system = pkgs.stdenv.system; };
+      foo = "bar"; # rk3588.nixosConfigurations;
+    in {
+      system = "aarch64-linux";
+      target.host = "fdsaasdf";
+      target.sshOpts = [
+        "-o"
+        "IdentitiesOnly=yes"
+      ];
+      nixos = rk3588.nixosConfigurations.orangepi5plus.config.system.build.sdImage;
+    };
+}
+#+end_example
+
+Also needed to commit on the flake input and change to =git+file://=, since
+=buildFHSUserEnv= is now deprecated. This can be done in =devenv.local.yaml=, which
+facilitates iterating on multiple inputs.
+
++ Now that it's successfully connected to the =kexec=, it's started evaluating the
+  nix config and thus, it has the =facter.json=
+
+**** Configure boot
+
+Boot loader is somewhat handled by [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/modules/sd-image/orangepi5plus.nix#L13][nixos-rk3588 sd-image/orangepi5plus.nix]]
+
+#+begin_example nix
+{
+  boot = {
+    kernelParams = [
+      "root=UUID=${rootPartitionUUID}" # must override this
+      "rootfstype=ext4"
+    ];
+
+    loader = {
+      grub.enable = lib.mkForce false;
+      generic-extlinux-compatible.enable = lib.mkForce true;
+    };
+  };
+}
+#+end_example
+
+When using disko, you won't really know the UUID of the root partition before it
+starts though.
+** Kernel
+*** Vendor
+
+The kernel build takes 6 hours using =boot.binfmt
+
+*** Upstream
+**** Loading =sd-image.nix= module
+
+This didn't work from =devenv.nix=
+
+#+begin_example nix
+{...}: # in machines.theia-upstream
+  specialArgs = { inherit inputs; };
+  modules = [
+    "${inputs.nixpkgs}/nixos/modules/installer/sd-card/sd-image.nix" # can't reference
+  ];
+}
+#+end_example
+
+**** Which =sd-image.nix= module?
+
++ nixpkgs installers are set up differently from images intended to run
++ various =nixos-rk3588= images get set up differently
+
+#+begin_src dot :file img/dot/nixos.sdimage.png :mkdirp yes
+digraph G {
+    sd_image_base[label="../../profiles/\nbase.nix"]
+    sd_image_installation_device[label="../../profiles/\ninstallation-device.nix"]
+    sd_image[label="sd-image.nix"]
+    sd_image_aarch64[label="... sd-image-\naarch64.nix"]
+    sd_image_aarch64_installer[label="... sd-image-\naarch64-\ninstaller.nix"]
+    sd_image_aarch64_new_kernel[label="... sd-image-\naarch64-\nnew-kernel.nix"]
+    sd_image_aarch64_new_kernel_installer[label="... sd-image-\naarch64-\nnew-kernel-\ninstaller.nix"]
+    // sd_image_base[label="../profiles/base.nix"]
+
+    sd_image_aarch64_new_kernel_installer -> sd_image_aarch64_new_kernel -> sd_image_aarch64
+    sd_image_aarch64_installer -> sd_image_aarch64 -> { sd_image, sd_image_installation_device }
+    sd_image -> sd_image_base
+
+    flake_sd_image_rock_5a[label="nixos-rk3588-2/\nmodules/\nsd-image/\nsd-image-rock-5a.nix"]
+    flake_rock_5a[label="nixos-rk3588-2/\nmodules/\nsd-image/\nrock-5a.nix"]
+    nixpkgs_all_hardware[label="${modulesPath}\n/profiles/all-hardware.nix"]
+    nixpkgs_make_ext4_fs[label="${modulesPath}/\n../lib/make-ext4-fs.nix"]
+    flake_nixpkgs_sd_image_base[label="${nixpkgs}\n ... profiles/\nbase.nix"]
+    flake_nixpkgs_sd_image_aarch64[label="${rk3588.nixpkgs}\n ... sd-image-aarch64.nix"]
+
+    flake_sd_image_rock_5a -> { nixpkgs_all_hardware, nixpkgs_make_ext4_fs }
+    flake_rock_5a -> { flake_sd_image_rock_5a, flake_nixpkgs_sd_image_base }
+
+    flake_opi_5plus[label="nixos-rk3588-2/\nmodules/\nsd-image/\nrock-5a.nix"]
+    flake_opi_5plus -> flake_nixpkgs_sd_image_aarch64
+    flake_nixpkgs_sd_image_aarch64 -> sd_image_aarch64 [color="grey", label="nixos-3588\nflake's nixpkgs"]
+    flake_nixpkgs_sd_image_base -> sd_image_base [color="grey", label="nixos-3588\nflake's nixpkgs"]
+}
+#+end_src
+
+#+RESULTS:
+[[file:img/dot/nixos.sdimage.png]]
+
+** Facter.json
+
+*** Diff Factor
+
+| facter.manual.yml      | ran against official installer |
+| facter.nixosvendor.yml | ran against                    |
+
+
+Mostly just indices, except the storage.
+
+#+begin_example diff
+diff -u /data/dev/frc/nixos/.machines/theia/facter.nixosvendor.yml /data/dev/frc/nixos/.machines/theia/facter.manual.yml
+--- /data/dev/frc/nixos/.machines/theia/facter.nixosvendor.yml	2026-11-30 12:06:50.557893939 -0500
++++ /data/dev/frc/nixos/.machines/theia/facter.manual.yml	2026-11-30 12:06:31.141572279 -0500
+@@ -462,40 +462,6 @@
+         - mmcblk
+         - sdhci-dwcmshc
+     - index: 30
+-      attached_to: 27
+-      class_list:
+-        - disk
+-        - block_device
+-      base_class:
+-        hex: '0106'
+-        name: Mass Storage Device
+-        value: 262
+-      sub_class:
+-        hex: '0000'
+-        name: Disk
+-        value: 0
+-      model: Disk
+-      sysfs_id: /class/block/mmcblk0boot0
+-      sysfs_bus_id: mmcblk0
+-      sysfs_device_link: /devices/platform/fe2e0000.mmc/mmc_host/mmc0/mmc0:0001/block/mmcblk0
+-      unix_device_names:
+-        - /dev/disk/by-path/platform-fe2e0000.mmc-boot0
+-        - /dev/mmcblk0boot0
+-      resources:
+-        - type: disk_geo
+-          cylinders: 128
+-          heads: 4
+-          sectors: 16
+-          size: '0x0'
+-          geo_type: logical
+-        - type: size
+-          unit: sectors
+-          value_1: 8192
+-          value_2: 512
+-      driver: mmcblk
+-      drivers:
+-        - mmcblk
+-    - index: 31
+       attached_to: 0
+       class_list:
+         - disk
+@@ -522,7 +488,7 @@
+       driver: spi-nor
+       drivers:
+         - spi-nor
+-    - index: 32
++    - index: 31
+       attached_to: 26
+       class_list:
+         - disk
+@@ -561,43 +527,9 @@
+       drivers:
+         - dwmmc_rockchip
+         - mmcblk
+-    - index: 33
+-      attached_to: 27
+-      class_list:
+-        - disk
+-        - block_device
+-      base_class:
+-        hex: '0106'
+-        name: Mass Storage Device
+-        value: 262
+-      sub_class:
+-        hex: '0000'
+-        name: Disk
+-        value: 0
+-      model: Disk
+-      sysfs_id: /class/block/mmcblk0boot1
+-      sysfs_bus_id: mmcblk0
+-      sysfs_device_link: /devices/platform/fe2e0000.mmc/mmc_host/mmc0/mmc0:0001/block/mmcblk0
+-      unix_device_names:
+-        - /dev/disk/by-path/platform-fe2e0000.mmc-boot1
+-        - /dev/mmcblk0boot1
+-      resources:
+-        - type: disk_geo
+-          cylinders: 128
+-          heads: 4
+-          sectors: 16
+-          size: '0x0'
+-          geo_type: logical
+-        - type: size
+-          unit: sectors
+-          value_1: 8192
+-          value_2: 512
+-      driver: mmcblk
+-      drivers:
+-        - mmcblk
+   hub:
+-    - index: 34
+-      attached_to: 42
++    - index: 32
++      attached_to: 40
+       class_list:
+         - usb
+         - hub
+# ....
+#+end_example
+
+
+** U-Boot
+
+*** Which file to =dd=
+
+See orangepi package here [[https://github.com/NixOS/nixpkgs/blob/nixos-unstable/pkgs/misc/uboot/default.nix#L545-L558][pkgs/misc/uboot/default.nix#L545-L558]]
+
+#+begin_src shell
+# from orangepi
+nix  --extra-experimental-features 'nix-command flakes' shell nixpkgs#ubootOrangePi5Plus
+ls -al /nix/store/4x72py8n7lhplm3ylqxm1h2shky5biln-uboot-orangepi-5-plus-rk3588_defconfig-2026.10
+#+end_src
+
+There's some difference between the =spi= bin (which i would love to not fuck up
+too badly)
+
+| idbloader.img                    |  219136 |
+| u-boot.itb                       | 1218560 |
+| u-boot-rockchip.bin              | 9574400 |
+| u-boot-rockchip-spi.bin          | 1611776 |
+| nix-support/hydra-build-products |     501 |
+
+*** Console
+
+I accidentally set ~rootfstype=ext4~ instead of ~btrfs~.
+
+#+begin_src shell
+# interrpt uboot over the serial console, then check bootargs
+printenv bootargs bootcmd
+
+# must set the boot args cleanly (no duplicate flags)
+setenv bootargs ${bootargs} rootfstype=btrfs
+boot
+#+end_src
+
+*** Devicetree handoff
+
+I'm definitely booting from SPI flash now, but:
+
++ The u-boot from Armbian's vendor image may not call =boot= to expect the kernel
+  to supply a different DTS
++ There could still be a few issues with compatibility between the two though
+
+Gemini is giving me conflicting bits information, but it's still useful
+
+See below "after upgrade u-boot"
+
+*** Out of disk
+
+ugh... I'm out of disk on =/boot= and can't simply delete generations
+
++ one of the older =6.1 vendor= generations must remain or i may not reach a
+  running system
+  - if =/boot= moves, it could break boot.
+  - disko needs a free space entry to avoid writing to blocks (afaik)
+  - the combined device tree directories are taking up =150MB= for each kernel
++ idk why i thought =512MB= was sufficient (i knew it was a mistake), but now the
+  partitions are contiguous and difficult to resize without removing the disk.
+
+#+begin_src shell
+nixos-rebuild list-generations
+nix-env -p /nix/var/nix/profiles/system --delete-generations 2 4 5 6
+#+end_src
+
+*** TTY Configuration
+
+After splitting out my config into =vendor= and =upstream= and using
+=sd-image-aarch64=, something in nixos caused these extra kernel params to be
+injected
+
++ console=ttyS0,115200n8
++ console=ttyAMA0,115200n8
++ console=tty0
+
+#+begin_example
+[    0.561170] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    0.564739] feb50000.serial: ttyS2 MMIO32:0x00000000feb50000 (irq = 31, base_baud = 1500000) is a 16550A
+[    0.566389] febc0000.serial: ttyS0 MMIO32:0x00000000febc0000 (irq = 32, base_baud = 1500000) is a 16550A
+[    0.567448] printk: console [ttyS0] enabled
+[    1.089764] Freeing initrd memory: 28352K
+[    1.097459] msm_serial: driver initialized
+#+end_example
+
+It's still likely failing for some other reason.
+
+I got these from the UART logs, but it's easier to grab them by running this in
+=devenv repl=
+
+#+begin_src nix
+foo = devenv.config.machines.myhost._nixosEval
+foo.config.boot.kernelParams
+#+end_src
+
+*** Debugging stage1/stage2
+
+From nixpkgs [[https://github.com/NixOS/nixpkgs/blob/658515812992f5867f211dc132b3ad154d26d5ac/nixos/modules/profiles/headless.nix#L13][nixos/modules/profiles/headless.nix#L13]]:
+
+#+begin_example nix
+{... }: {
+  boot.kernelParams = [
+    # reboot N seconds after fail
+    "panic=1"
+
+    # report the error and fail
+    "boot.panic_on_fail"
+    "vga=0x317"
+    "nomodeset"
+  ];
+}
+#+end_example
+
+Instead:
+
+#+begin_example nix
+{ ... }: {
+  boot.kernelParams = [
+    # Prints each shell command (set -x) as stage 1 and stage 2 run,
+    "boot.trace"
+
+    # drops you into an interactive shell in stage 1 if something fails
+    # so you can inspect devices, mounts, and logs.
+    "boot.shell_on_fail" # this is default, but isn't in my params
+  ];
+}
+#+end_example
+
+* Armbian
+
+Using the Debian =hyprland-crypt= image from [[https://armbian.com/boards/orangepi5-plus][Armbian: Orange Pi 5+]] which should
+include most hardware req. for NPU/etc. It's running =Linux 7.3.6=
+
++ [[https://github.com/armbian/build/blob/main/config/boards/orangepi5-plus.conf][config/boards/orangepi5-plus.conf]]
+
+** Kernel Params
+
+| root=/dev/mapper/armbian-root                                      |
+| cryptdevice=UUID=06aee594-315b-42f2-ab4e-c808266e57cd:armbian-root |
+| rootwait                                                           |
+| rootfstype=btrfs                                                   |
+| splash                                                             |
+| plymouth.ignore-serial-consoles                                    |
+| console=ttyS2,1500000                                              |
+| console=tty1                                                       |
+| consoleblank=0                                                     |
+| loglevel=1                                                         |
+| ubootpart=4e6332d9-351f-4441-8fa3-c0de7e9b1f12                     |
+| usb-storage.quirks=                                                |
+| cma=256M                                                           |
+| cgroup_enable=cpuset                                               |
+| cgroup_memory=1                                                    |
+| cgroup_enable=memory                                               |
+
+** Modules
+
+#+name: kmodsViaSSH
+#+begin_src shell
+athost="me@$ip"
+withkey=github.pub
+ssh -i "$withkey" "$athost" lsmod
+#+end_src
+
+#+name: kmodsViaFile
+#+begin_src shell :var file="/data/dev/frc/nixos/.machines/theia/armbian-7.3.6/lsmod.log"
+cat $file
+#+end_src
+
+#+name: kmodNodes
+#+begin_src shell :results output verbatim silent :stdin kmodsViaFile :var q=""
+sed -E 's/( +)/\t/g' | tail -n+2 \
+    | cut -f1 | sed -E 's/(.*)$/"\1"/g' \
+    | grep -E "$q" | sort | uniq
+#+end_src
+
+#+name: kmodDeps
+#+begin_src shell :results output verbatim silent :stdin kmodsViaFile :var q=""
+sed -E 's/( +)/\t/g' | tail -n+2 \
+    | cut -f1,4 | grep -e "	" \
+    | sed -E 's/^(.+)\t(.+)/{"\2"} -> "\1"/g' \
+    | grep -E "$q" | sed -E 's/,/", "/g'
+#+end_src
+
+#+name: kmodsWithInbound
+#+begin_src shell :results output verbatim silent :stdin kmodDeps :var q=""
+sed -E 's/^.* -> //g' | grep -E "$q" | sort | uniq
+#+end_src
+
+*** Filter clusters
+
+#+name: sndModules
+#+begin_src shell :results output verbatim silent :stdin kmodDeps
+grep -E '"(snd|soundcore)'
+#+end_src
+
+#+name: videoModules
+#+begin_src shell :results output verbatim silent :stdin kmodDeps
+grep -E '"(mc|uvc|videodev|videobuf2)'
+#+end_src
+
+#+name: iptablesModules
+#+begin_src shell :results output verbatim silent :stdin kmodDeps
+grep -E '"(nft_|nf_|nfnetlink|xt_|x_tables|ip_set|ip_tables)'
+#+end_src
+
+#+name: btModules
+#+begin_src shell :results output verbatim silent :stdin kmodDeps
+grep -E '"(bt|bluetooth|iwl|rfkill|rfcomm|bnep|libarc4|mac80211|cfg80211)'
+#+end_src
+
+*** Modules with dependencies
+
+#+begin_src dot :file img/dot/kmods-armbian-orangepi5plus.all.svg :cmdline "-Tsvg -Kdot" :noweb yes
+digraph G {
+    rankdir=LR
+    <<kmodNodes()>>
+    <<kmodDeps()>>
+}
+#+end_src
+
+#+RESULTS:
+[[file:img/dot/kmods-armbian-orangepi5plus.all.svg]]
+
+*** Modules by category
+
+#+begin_src dot :file img/dot/kmods-armbian-orangepi5plus.gpu.svg :cmdline "-Tsvg -Kdot" :noweb yes
+digraph G {
+    rankdir=LR
+    subgraph cluster_cl {
+        fontcolor=darkgreen
+        label="GPU/NPU"
+      <<kmodNodes(q="\"drm_(shmem|sysfb|exec|gpuvm)")>>
+      <<kmodNodes(q="\"(gpu_sched)")>>
+      panthor
+      rocket
+      simpledrm
+    }
+    // edge [color=red]
+    <<kmodDeps(q="\"(drm_(shmem|sysfb|exec|gpuvm)|gpu_sched)")>>
+    subgraph cluster_drm {
+        fontcolor=darkgreen
+        label="DRM"
+        <<kmodNodes(q="\"drm_(display|dp_aux)")>>
+    }
+    edge [color=black]
+    // edge [color=purple]
+    subgraph cluster_dp {
+        fontcolor=darkgreen
+        label="HDMI"
+        <<kmodNodes(q="\"(dw_dp|analogix_dp)")>>
+    }
+    subgraph cluster_hdmi {
+        fontcolor=darkgreen
+        label="HDMI"
+        <<kmodNodes(q="\"(inno_hdmi|synopsys_hdmirx)")>>
+        <<kmodNodes(q="\"dw_hdmi")>>
+    }
+    // edge [color=navyblue]
+    subgraph cluster_mipi {
+        fontcolor=darkgreen
+        label="MIPI"
+      <<kmodNodes(q="\"(mipi)")>>
+    }
+    subgraph cluster_v4l2 {
+        fontcolor=darkgreen
+        label="V4L2"
+      <<kmodNodes(q="\"(v4l2)")>>
+    }
+    subgraph cluster_videobuf {
+        fontcolor=darkgreen
+        label="Video"
+      <<kmodNodes(q="\"(videobuf2|videodev)")>>
+    }
+    rockchipdrm
+    mc
+    hantro_vpu
+    // edge [color=violet]
+    // edge [color=blue]
+    // edge [color=green]
+    <<kmodDeps(q="\"(rockchipdrm|mv|hantro_vpu|videobuf2|videodev|v4l2|mc|drm_dp_aux|drm_display)")>>
+}
+#+end_src
+
+#+RESULTS:
+[[file:img/dot/kmods-armbian-orangepi5plus.gpu.svg]]
+
+
+#+begin_src dot :file img/dot/kmods-armbian-orangepi5plus.other.svg :cmdline "-Tsvg -Kdot" :noweb yes
+digraph G {
+    rankdir=LR
+    subgraph cluster_snd {
+        fontcolor=darkgreen
+        label="Sound"
+      <<kmodNodes(q="\"(snd|soundcore)")>>
+    }
+    edge [color=orange]
+    <<kmodDeps(q="\"(snd|soundcore)")>>
+    subgraph cluster_bluetooth {
+        fontcolor=darkgreen
+        label="Bluetooth"
+      <<kmodNodes(q="\"bt(usb|bcm|intel|mtk|rtl)")>>
+      <<kmodNodes(q="\"(bluetooth|rfcomm|bnep)")>>
+    }
+    edge [color=teal]
+    <<kmodDeps(q="\"bt(usb|bcm|intel|mtk|rtl)")>>
+    <<kmodDeps(q="\"(rfcomm|bnep)")>> // bluetooth will double up edges
+
+    subgraph cluster_iwl {
+        fontcolor=darkgreen
+        label="Wireless"
+      <<kmodNodes(q="\"(iwl|rfkill|libarc4|mac80211|cfg80211)")>>
+      { rank=same; rfkill -> bluetooth [style=invis]; }
+      { rank=same; snd_seq_device -> bluetooth [style=invis]; }
+    }
+    edge [color=seagreen]
+    <<kmodDeps(q="\"(iwl|rfkill|libarc4|mac80211|cfg80211)")>>
+}
+#+end_src
+
+#+RESULTS:
+[[file:img/dot/kmods-armbian-orangepi5plus.other.svg]]
+
+* U-boot Differences
+
+probably not the best way to do this
+
+#+begin_src shell
+f1=last_vendor_uboot.log
+f2=latest_armbian_uboot.log
+diff <(cat -e $f1 | grep -e '^\[' | cut -b16-) \
+    <(cat -e $f2 | grep -e '^\[' | cut -b16-)
+# then remove excess ^M carriage returns
+#+end_src
+
+never attempted to load:
+
++ ethernet (r8169) and wifi (iwlwifi)
++ btrfs
+
+** After upgrade u-boot
+
+Diffing the logs confirms that SPI updated, but boot is pretty much the same...
+though i guess now i know where =dmesg= is made.
+
+#+begin_example diff
+57c57
+< U-Boot SPL 2026.01_armbian-2026.01-S127a-Pab8a-Hfd53-V5752-B5da4-R448a (Aug 14 2026 - 13:24:35 +0000)
+---
+> U-Boot SPL 2026.01_armbian-2026.01-S127a-Pec93-H6fa9-Va9bc-Bd800-R448a (Nov 12 2026 - 14:37:55 +0000)
+66c66
+< NOTICE:  BL31: Built : 13:23:19, Aug 14 2026
+---
+> NOTICE:  BL31: Built : 14:37:09, Nov 12 2026
+76c76
+< U-Boot 2026.01_armbian-2026.01-S127a-Pab8a-Hfd53-V5752-B5da4-R448a (Aug 14 2026 - 13:24:35 +0000)
+---
+> U-Boot 2026.01_armbian-2026.01-S127a-Pec93-H6fa9-Va9bc-Bd800-R448a (Nov 12 2026 - 14:37:55 +0000)
+#+end_example
+
+These are the only other changes:
+
+#+begin_example diff
+6c6
+< Reserved memory: created DMA memory pool at 0x00000000e0c40000, size 163840 KiB
+---
+> Reserved memory: created DMA memory pool at 0x00000000e0e00000, size 163840 KiB
+8c8
+< OF: reserved mem: 0x00000000e0c40000..0x00000000eac3ffff (163840 KiB) nomap non-reusable hdmi-receiver-cma
+---
+> OF: reserved mem: 0x00000000e0e00000..0x00000000eadfffff (163840 KiB) nomap non-reusable hdmi-receiver-cma
+13c13
+< NODE_DATA(0) allocated [mem 0x4fdd36e00-0x4fdd3a5ff]
+---
+> NODE_DATA(0) allocated [mem 0x4fdd37e00-0x4fdd3b5ff]
+27,29c27,29
+<   node   0: [mem 0x0000000000200000-0x00000000e0c3ffff]
+<   node   0: [mem 0x00000000e0c40000-0x00000000eac3ffff]
+<   node   0: [mem 0x00000000eac40000-0x00000000efffffff]
+---
+>   node   0: [mem 0x0000000000200000-0x00000000e0dfffff]
+>   node   0: [mem 0x00000000e0e00000-0x00000000eadfffff]
+>   node   0: [mem 0x00000000eae00000-0x00000000efffffff]
+45c45
+< Kernel command line: init=/nix/store/yvk7kbq71mklqygv8948l2prxdfviiwn-nixos-system-nixos-sd-card-26.11pre-git/init rootwait earlycon consoleblank=0 console=ttyS2,1500000 console=tty1 cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory swapaccount=1 root=UUID=12345678-0ae0-484d-9d54-1234567890ab rootfstype=btrfs root=fstab loglevel=7 lsm=landlock,yama,bpf
+---
+> Kernel command line: init=/nix/store/j8vwhdw66ymzxkzdp97v6lk807bq18fc-nixos-system-theia-sd-card-26.11pre-git/init rootwait earlycon consoleblank=0 console=ttyS2,1500000 console=tty1 cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory swapaccount=1 boot.trace boot.shell_on_fail root=UUID=12345678-0ae0-484d-9d54-1234567890ab rootfstype=btrfs root=fstab loglevel=7 lsm=landlock,yama,bpf
+51c51
+< software IO TLB: mapped [mem 0x00000000dcc40000-0x00000000e0c40000] (64MB)
+---
+> software IO TLB: mapped [mem 0x00000000dce00000-0x00000000e0e00000] (64MB)
+112c112
+< Reserved memory: created DMA memory pool at 0x00000000e0c40000, size 163840 KiB
+---
+> Reserved memory: created DMA memory pool at 0x00000000e0e00000, size 163840 KiB
+114c114
+< OF: reserved mem: 0x00000000e0c40000..0x00000000eac3ffff (163840 KiB) nomap non-reusable hdmi-receiver-cma
+---
+> OF: reserved mem: 0x00000000e0e00000..0x00000000eadfffff (163840 KiB) nomap non-reusable hdmi-receiver-cma
+119c119
+< NODE_DATA(0) allocated [mem 0x4fdd36e00-0x4fdd3a5ff]
+---
+> NODE_DATA(0) allocated [mem 0x4fdd37e00-0x4fdd3b5ff]
+133,135c133,135
+<   node   0: [mem 0x0000000000200000-0x00000000e0c3ffff]
+<   node   0: [mem 0x00000000e0c40000-0x00000000eac3ffff]
+<   node   0: [mem 0x00000000eac40000-0x00000000efffffff]
+---
+>   node   0: [mem 0x0000000000200000-0x00000000e0dfffff]
+>   node   0: [mem 0x00000000e0e00000-0x00000000eadfffff]
+>   node   0: [mem 0x00000000eae00000-0x00000000efffffff]
+151c151
+< Kernel command line: init=/nix/store/yvk7kbq71mklqygv8948l2prxdfviiwn-nixos-system-nixos-sd-card-26.11pre-git/init rootwait earlycon consoleblank=0 console=ttyS2,1500000 console=tty1 cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory swapaccount=1 root=UUID=12345678-0ae0-484d-9d54-1234567890ab rootfstype=btrfs root=fstab loglevel=7 lsm=landlock,yama,bpf
+---
+> Kernel command line: init=/nix/store/j8vwhdw66ymzxkzdp97v6lk807bq18fc-nixos-system-theia-sd-card-26.11pre-git/init rootwait earlycon consoleblank=0 console=ttyS2,1500000 console=tty1 cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory swapaccount=1 boot.trace boot.shell_on_fail root=UUID=12345678-0ae0-484d-9d54-1234567890ab rootfstype=btrfs root=fstab loglevel=7 lsm=landlock,yama,bpf
+157c157
+< software IO TLB: mapped [mem 0x00000000dcc40000-0x00000000e0c40000] (64MB)
+---
+> software IO TLB: mapped [mem 0x00000000dce00000-0x00000000e0e00000] (64MB)
+276c276
+< Memory: 16033684K/16769024K available (24064K kernel code, 11150K rwdata, 27644K rodata, 8064K init, 1816K bss, 657008K reserved, 32768K cma-reserved)
+---
+> Memory: 16035948K/16769024K available (24064K kernel code, 11150K rwdata, 27644K rodata, 8064K init, 1816K bss, 655044K reserved, 32768K cma-reserved)
+422d421
+< fan53555-regulator 0-0043: FAN53555 Option[10] Rev[1] Detected!
+423a423
+> fan53555-regulator 0-0043: FAN53555 Option[10] Rev[1] Detected!
+#+end_example
+
+Freeing =initrd=
+
+#+begin_example diff
+458c458
+< Freeing initrd memory: 28352K
+---
+> Freeing initrd memory: 26392K
+493a494
+> sdhci-dwcmshc fe2e0000.mmc: Can't reduce the clock below 52MHz in HS200/HS400 mode
+494a496,497
+> mmc0: Command Queue Engine enabled
+> mmc0: new HS400 Enhanced strobe MMC card at address 0001
+499,501d501
+< sdhci-dwcmshc fe2e0000.mmc: Can't reduce the clock below 52MHz in HS200/HS400 mode
+< mmc0: Command Queue Engine enabled
+< mmc0: new HS400 Enhanced strobe MMC card at address 0001
+510a511
+> ehci-platform fc800000.usb: USB 2.0 started, EHCI 1.00
+512,513d512
+< ohci-platform fc8c0000.usb: new USB bus registered, assigned bus number 4
+< ohci-platform fc8c0000.usb: irq 90, io mem 0xfc8c0000
+515d513
+< ehci-platform fc800000.usb: USB 2.0 started, EHCI 1.00
+518a517,518
+> ohci-platform fc8c0000.usb: new USB bus registered, assigned bus number 4
+> ohci-platform fc8c0000.usb: irq 90, io mem 0xfc8c0000
+522a523,525
+> ehci-platform fc880000.usb: USB 2.0 started, EHCI 1.00
+> hub 2-0:1.0: USB hub found
+> hub 2-0:1.0: 1 port detected
+527,529c530
+< ehci-platform fc880000.usb: USB 2.0 started, EHCI 1.00
+< hub 2-0:1.0: USB hub found
+< hub 2-0:1.0: 1 port detected
+---
+> dwmmc_rockchip fe2c0000.mmc: Got CD GPIO
+532d532
+< dwmmc_rockchip fe2c0000.mmc: Got CD GPIO
+534,535d533
+< hub 4-0:1.0: USB hub found
+< hub 4-0:1.0: 1 port detected
+537a536,537
+> hub 4-0:1.0: USB hub found
+> hub 4-0:1.0: 1 port detected
+#+end_example
+
+Starting root handoff
+
++ raid6_pq :: module verification failed (... RAID?)
+
+#+begin_example diff
+546c546
+< systemd[1]: Hostname set to <nixos>.
+---
+> systemd[1]: Hostname set to <theia>.
+575d574
+< systemd[1]: Mounted Kernel Configuration File System.
+578d576
+< systemd[1]: initrd-parse-etc.service: Deactivated successfully.
+580,581d577
+< systemd[1]: Finished Mountpoints Configured in the Real Root.
+< systemd[1]: initrd-parse-etc.service: Triggering OnSuccess= dependencies.
+587a584,591
+> systemd[1]: initrd-parse-etc.service: Deactivated successfully.
+> systemd[1]: Stopped Mountpoints Configured in the Real Root.
+> systemd[1]: initrd-parse-etc.service: Triggering OnSuccess= dependencies.
+> systemd[1]: Requested transaction contradicts existing jobs: Transaction for initrd-cleanup.service/start is destructive (emergency.target has 'start' job queued, but 'stop' is included in transaction).
+> systemd[1]: initrd-parse-etc.service: Failed to enqueue OnSuccess=initrd-cleanup.service job, ignoring: Transaction for initrd-cleanup.service/start is destructive (emergency.target has 'start' job queued, but 'stop' is included in transaction).
+> systemd[1]: Mounted Kernel Configuration File System.
+> systemd[1]: Finished Create Static Device Nodes in /dev gracefully.
+> systemd[1]: sysroot-run-credentials-systemd\x2dtmpfiles\x2dsetup\x2ddev\x2dearly.service.mount: Deactivated successfully.
+588a593
+> raid6_pq: module verification failed: signature and/or required key missing - tainting kernel
+589a595
+> systemd[1]: Reached target Initrd File Systems.
+592d597
+< systemd[1]: Reached target Initrd File Systems.
+594,598d598
+< systemd[1]: Starting Create Volatile Files and Directories in the Real Root...
+< raid6_pq: module verification failed: signature and/or required key missing - tainting kernel
+< systemd[1]: Finished Create Static Device Nodes in /dev gracefully.
+< raid6: using neon recovery algorithm
+< systemd[1]: sysroot-run-credentials-systemd\x2dtmpfiles\x2dsetup\x2ddev\x2dearly.service.mount: Deactivated successfully.
+600,601c600
+< raid6: int64x1  gen()  3866 MB/s
+< systemd[1]: Started Journal Service.
+---
+> systemd[1]: Starting Create Volatile Files and Directories in the Real Root...
+604,612c603,614
+< raid6: int64x2  gen()  4853 MB/s
+< raid6: int64x4  gen()  6011 MB/s
+< raid6: int64x8  gen()  5103 MB/s
+< raid6: neonx1   gen()  8129 MB/s
+< raid6: neonx2   gen() 10574 MB/s
+< raid6: neonx4   gen() 13012 MB/s
+< raid6: neonx8   gen() 13030 MB/s
+< raid6: using algorithm neonx8 gen() 13030 MB/s
+< raid6: .... xor() 10546 MB/s, rmw enabled
+---
+> raid6: using neon recovery algorithm
+> systemd[1]: Started Journal Service.
+> raid6: int64x1  gen()  3811 MB/s
+> raid6: int64x2  gen()  4747 MB/s
+> raid6: int64x4  gen()  5886 MB/s
+> raid6: int64x8  gen()  4992 MB/s
+> raid6: neonx1   gen()  7952 MB/s
+> raid6: neonx2   gen() 10336 MB/s
+> raid6: neonx4   gen() 12775 MB/s
+> raid6: neonx8   gen() 12717 MB/s
+> raid6: using algorithm neonx4 gen() 12775 MB/s
+> raid6: .... xor() 10290 MB/s, rmw enabled
+614,617c616,619
+<    neon            : 37668 MB/sec
+<    32regs          : 26670 MB/sec
+<    8regs           : 29011 MB/sec
+< xor: using function: neon (37668 MB/sec)
+---
+>    neon            : 34755 MB/sec
+>    32regs          : 26081 MB/sec
+>    8regs           : 29067 MB/sec
+> xor: using function: neon (34755 MB/sec)
+#+end_example
+
+Failing to start =plymouth=: attempt to start =emergency.service=
+
++ other minor differences: =rockchip-rga= and =rockchip-vop2= different outcomes
+
+#+begin_example diff
+619,620c621
+< (plymouth)[147]: emergency.service: emergency.service: Unable to locate executable 'plymouth': No such file or directory
+< mc: Linux media interface: v0.10
+---
+> (plymouth)[148]: emergency.service: emergency.service: Unable to locate executable 'plymouth': No such file or directory
+622d622
+< videodev: Linux video capture interface: v2.00
+628,632d627
+< rockchip-dw-pcie a41000000.pcie: host bridge /pcie@fe190000 ranges:
+< rockchip-dw-pcie a41000000.pcie:       IO 0x00f4100000..0x00f41fffff -> 0x00f4100000
+< rockchip-dw-pcie a41000000.pcie:      MEM 0x00f4200000..0x00f4ffffff -> 0x00f4200000
+< rockchip-dw-pcie a41000000.pcie:      MEM 0x0a00000000..0x0a3fffffff -> 0x0a00000000
+< rockchip-dw-pcie a41000000.pcie: iATU: unroll T, 8 ob, 8 ib, align 64K, limit 8G
+636,640d630
+< rockchip-rga fdb60000.rga: HW Version: 0x03.00
+< rockchip-rga fdb60000.rga: Registered rockchip-rga as /dev/video0
+< rockchip-rga fdb70000.rga: missing multi-core support, ignoring this instance
+< rockchip-rga fdb80000.rga: HW Version: 0x03.02
+< rockchip-rga fdb80000.rga: Registered rockchip-rga as /dev/video1
+644c634,686
+< mmcblk0rpmb: mmc0:0001 A3V014 16.0 MiB, chardev (502:0)
+---
+> mmcblk0rpmb: mmc0:0001 A3V014 16.0 MiB, chardev (505:0)
+> rockchip-dw-pcie a40c00000.pcie: host bridge /pcie@fe180000 ranges:
+> rockchip-dw-pcie a40c00000.pcie:       IO 0x00f3100000..0x00f31fffff -> 0x00f3100000
+> rockchip-dw-pcie a40c00000.pcie:      MEM 0x00f3200000..0x00f3ffffff -> 0x00f3200000
+> rockchip-dw-pcie a40c00000.pcie:      MEM 0x09c0000000..0x09ffffffff -> 0x09c0000000
+> rockchip-dw-pcie a40c00000.pcie: iATU: unroll T, 8 ob, 8 ib, align 64K, limit 8G
+> rockchip-dw-pcie a40c00000.pcie: PCIe Gen.2 x1 link up
+> rockchip-dw-pcie a40c00000.pcie: PCI host bridge to bus 0003:30
+> pci_bus 0003:30: root bus resource [bus 30-3f]
+> pci_bus 0003:30: root bus resource [io  0x100000-0x1fffff] (bus address [0xf3100000-0xf31fffff])
+> pci_bus 0003:30: root bus resource [mem 0xf3200000-0xf3ffffff]
+> pci_bus 0003:30: root bus resource [mem 0x9c0000000-0x9ffffffff]
+> pci 0003:30:00.0: [1d87:3588] type 01 class 0x060400 PCIe Root Port
+> pci 0003:30:00.0: ROM [mem 0x00000000-0x0000ffff pref]
+> pci 0003:30:00.0: PCI bridge to [bus 01-ff]
+> pci 0003:30:00.0:   bridge window [io  0x0000-0x0fff]
+> pci 0003:30:00.0:   bridge window [mem 0x00000000-0x000fffff]
+> pci 0003:30:00.0:   bridge window [mem 0x00000000-0x000fffff 64bit pref]
+> pci 0003:30:00.0: supports D1 D2
+> pci 0003:30:00.0: PME# supported from D0 D1 D3hot
+> pci 0003:30:00.0: Adding to iommu group 14
+> pci 0003:30:00.0: Primary bus is hard wired to 0
+> pci 0003:30:00.0: bridge configuration invalid ([bus 01-ff]), reconfiguring
+> pci 0003:31:00.0: [10ec:8125] type 00 class 0x020000 PCIe Endpoint
+> pci 0003:31:00.0: BAR 0 [io  0x0000-0x00ff]
+> pci 0003:31:00.0: BAR 2 [mem 0x00000000-0x0000ffff 64bit]
+> pci 0003:31:00.0: BAR 4 [mem 0x00000000-0x00003fff 64bit]
+> pci 0003:31:00.0: supports D1 D2
+> pci 0003:31:00.0: PME# supported from D0 D1 D2 D3hot D3cold
+> pci 0003:31:00.0: Adding to iommu group 14
+> pci 0003:31:00.0: ASPM: default states L0s L1
+> pci_bus 0003:31: busn_res: [bus 31-3f] end is updated to 31
+> pci 0003:30:00.0: bridge window [mem 0xf3200000-0xf32fffff]: assigned
+> pci 0003:30:00.0: ROM [mem 0xf3300000-0xf330ffff pref]: assigned
+> pci 0003:30:00.0: bridge window [io  0x100000-0x100fff]: assigned
+> pci 0003:31:00.0: BAR 2 [mem 0xf3200000-0xf320ffff 64bit]: assigned
+> pci 0003:31:00.0: BAR 4 [mem 0xf3210000-0xf3213fff 64bit]: assigned
+> pci 0003:31:00.0: BAR 0 [io  0x100000-0x1000ff]: assigned
+> pci 0003:30:00.0: PCI bridge to [bus 31]
+> pci 0003:30:00.0:   bridge window [io  0x100000-0x100fff]
+> pci 0003:30:00.0:   bridge window [mem 0xf3200000-0xf32fffff]
+> pci_bus 0003:30: resource 4 [io  0x100000-0x1fffff]
+> pci_bus 0003:30: resource 5 [mem 0xf3200000-0xf3ffffff]
+> pci_bus 0003:30: resource 6 [mem 0x9c0000000-0x9ffffffff]
+> pci_bus 0003:31: resource 0 [io  0x100000-0x100fff]
+> pci_bus 0003:31: resource 1 [mem 0xf3200000-0xf32fffff]
+> pcieport 0003:30:00.0: PME: Signaling with IRQ 113
+> pcieport 0003:30:00.0: AER: enabled with IRQ 114
+> rockchip-dw-pcie a41000000.pcie: host bridge /pcie@fe190000 ranges:
+> rockchip-dw-pcie a41000000.pcie:       IO 0x00f4100000..0x00f41fffff -> 0x00f4100000
+> rockchip-dw-pcie a41000000.pcie:      MEM 0x00f4200000..0x00f4ffffff -> 0x00f4200000
+> rockchip-dw-pcie a41000000.pcie:      MEM 0x0a00000000..0x0a3fffffff -> 0x0a00000000
+> rockchip-dw-pcie a41000000.pcie: iATU: unroll T, 8 ob, 8 ib, align 64K, limit 8G
+648c690
+< pci_bus 0004:40: root bus resource [io  0x100000-0x1fffff] (bus address [0xf4100000-0xf41fffff])
+---
+> pci_bus 0004:40: root bus resource [io  0x200000-0x2fffff] (bus address [0xf4100000-0xf41fffff])
+659c701
+< pci 0004:40:00.0: Adding to iommu group 14
+---
+> pci 0004:40:00.0: Adding to iommu group 15
+668c710
+< pci 0004:41:00.0: Adding to iommu group 14
+---
+> pci 0004:41:00.0: Adding to iommu group 15
+673c715
+< pci 0004:40:00.0: bridge window [io  0x100000-0x100fff]: assigned
+---
+> pci 0004:40:00.0: bridge window [io  0x200000-0x200fff]: assigned
+676c718
+< pci 0004:41:00.0: BAR 0 [io  0x100000-0x1000ff]: assigned
+---
+> pci 0004:41:00.0: BAR 0 [io  0x200000-0x2000ff]: assigned
+678c720
+< pci 0004:40:00.0:   bridge window [io  0x100000-0x100fff]
+---
+> pci 0004:40:00.0:   bridge window [io  0x200000-0x200fff]
+680c722
+< pci_bus 0004:40: resource 4 [io  0x100000-0x1fffff]
+---
+> pci_bus 0004:40: resource 4 [io  0x200000-0x2fffff]
+683c725
+< pci_bus 0004:41: resource 0 [io  0x100000-0x100fff]
+---
+> pci_bus 0004:41: resource 0 [io  0x200000-0x200fff]
+685,686c727,728
+< pcieport 0004:40:00.0: PME: Signaling with IRQ 114
+< pcieport 0004:40:00.0: AER: enabled with IRQ 115
+---
+> pcieport 0004:40:00.0: PME: Signaling with IRQ 126
+> pcieport 0004:40:00.0: AER: enabled with IRQ 127
+695c737
+< pci_bus 0002:20: root bus resource [io  0x200000-0x2fffff] (bus address [0xf2100000-0xf21fffff])
+---
+> pci_bus 0002:20: root bus resource [io  0x300000-0x3fffff] (bus address [0xf2100000-0xf21fffff])
+706c748
+< pci 0002:20:00.0: Adding to iommu group 15
+---
+> pci 0002:20:00.0: Adding to iommu group 16
+712c754
+< pci 0002:21:00.0: Adding to iommu group 15
+---
+> pci 0002:21:00.0: Adding to iommu group 16
+720c762
+< pci_bus 0002:20: resource 4 [io  0x200000-0x2fffff]
+---
+> pci_bus 0002:20: resource 4 [io  0x300000-0x3fffff]
+724,774c766,767
+< pcieport 0002:20:00.0: PME: Signaling with IRQ 127
+< pcieport 0002:20:00.0: AER: enabled with IRQ 128
+< rockchip-dw-pcie a40c00000.pcie: host bridge /pcie@fe180000 ranges:
+< rockchip-dw-pcie a40c00000.pcie:       IO 0x00f3100000..0x00f31fffff -> 0x00f3100000
+< rockchip-dw-pcie a40c00000.pcie:      MEM 0x00f3200000..0x00f3ffffff -> 0x00f3200000
+< rockchip-dw-pcie a40c00000.pcie:      MEM 0x09c0000000..0x09ffffffff -> 0x09c0000000
+< rockchip-dw-pcie a40c00000.pcie: iATU: unroll T, 8 ob, 8 ib, align 64K, limit 8G
+< rockchip-dw-pcie a40c00000.pcie: PCIe Gen.2 x1 link up
+< rockchip-dw-pcie a40c00000.pcie: PCI host bridge to bus 0003:30
+< pci_bus 0003:30: root bus resource [bus 30-3f]
+< pci_bus 0003:30: root bus resource [io  0x300000-0x3fffff] (bus address [0xf3100000-0xf31fffff])
+< pci_bus 0003:30: root bus resource [mem 0xf3200000-0xf3ffffff]
+< pci_bus 0003:30: root bus resource [mem 0x9c0000000-0x9ffffffff]
+< pci 0003:30:00.0: [1d87:3588] type 01 class 0x060400 PCIe Root Port
+< pci 0003:30:00.0: ROM [mem 0x00000000-0x0000ffff pref]
+< pci 0003:30:00.0: PCI bridge to [bus 01-ff]
+< pci 0003:30:00.0:   bridge window [io  0x0000-0x0fff]
+< pci 0003:30:00.0:   bridge window [mem 0x00000000-0x000fffff]
+< pci 0003:30:00.0:   bridge window [mem 0x00000000-0x000fffff 64bit pref]
+< pci 0003:30:00.0: supports D1 D2
+< pci 0003:30:00.0: PME# supported from D0 D1 D3hot
+< pci 0003:30:00.0: Adding to iommu group 16
+< pci 0003:30:00.0: Primary bus is hard wired to 0
+< pci 0003:30:00.0: bridge configuration invalid ([bus 01-ff]), reconfiguring
+< pci 0003:31:00.0: [10ec:8125] type 00 class 0x020000 PCIe Endpoint
+< pci 0003:31:00.0: BAR 0 [io  0x0000-0x00ff]
+< pci 0003:31:00.0: BAR 2 [mem 0x00000000-0x0000ffff 64bit]
+< pci 0003:31:00.0: BAR 4 [mem 0x00000000-0x00003fff 64bit]
+< pci 0003:31:00.0: supports D1 D2
+< pci 0003:31:00.0: PME# supported from D0 D1 D2 D3hot D3cold
+< pci 0003:31:00.0: Adding to iommu group 16
+< pci 0003:31:00.0: ASPM: default states L0s L1
+< pci_bus 0003:31: busn_res: [bus 31-3f] end is updated to 31
+< pci 0003:30:00.0: bridge window [mem 0xf3200000-0xf32fffff]: assigned
+< pci 0003:30:00.0: ROM [mem 0xf3300000-0xf330ffff pref]: assigned
+< pci 0003:30:00.0: bridge window [io  0x300000-0x300fff]: assigned
+< pci 0003:31:00.0: BAR 2 [mem 0xf3200000-0xf320ffff 64bit]: assigned
+< pci 0003:31:00.0: BAR 4 [mem 0xf3210000-0xf3213fff 64bit]: assigned
+< pci 0003:31:00.0: BAR 0 [io  0x300000-0x3000ff]: assigned
+< pci 0003:30:00.0: PCI bridge to [bus 31]
+< pci 0003:30:00.0:   bridge window [io  0x300000-0x300fff]
+< pci 0003:30:00.0:   bridge window [mem 0xf3200000-0xf32fffff]
+< pci_bus 0003:30: resource 4 [io  0x300000-0x3fffff]
+< pci_bus 0003:30: resource 5 [mem 0xf3200000-0xf3ffffff]
+< pci_bus 0003:30: resource 6 [mem 0x9c0000000-0x9ffffffff]
+< pci_bus 0003:31: resource 0 [io  0x300000-0x300fff]
+< pci_bus 0003:31: resource 1 [mem 0xf3200000-0xf32fffff]
+< pcieport 0003:30:00.0: PME: Signaling with IRQ 140
+< pcieport 0003:30:00.0: AER: enabled with IRQ 141
+< rockchip-vop2 fdd90000.vop: failed to get clock 7: -517
+< rockchip-vop2 fdd90000.vop: failed to get clock 7: -517
+---
+> pcieport 0002:20:00.0: PME: Signaling with IRQ 139
+> pcieport 0002:20:00.0: AER: enabled with IRQ 140
+777d769
+< platform fdd90000.vop: deferred probe pending: rockchip-vop2: failed to add to PM domain vop
+783a776
+> rockchip-pm-domain fd8d8000.power-management:power-controller: sync_state() pending due to fdb60000.rga
+784a778
+> rockchip-pm-domain fd8d8000.power-management:power-controller: sync_state() pending due to fdb80000.rga
+794a789
+> rockchip-pm-domain fd8d8000.power-management:power-controller: sync_state() pending due to fde80000.hdmi
+798a794
+> rockchip-pm-domain fd8d8000.power-management:power-controller: sync_state() pending due to fdea0000.hdmi
+#+end_example
+
+* rk3588
+
+** Flake Structure
 
 This would be handy to explain for noobs.
 
@@ -76,12 +1249,12 @@ This would be handy to explain for noobs.
 #+begin_verse
 ├───checks
 │   └───{x86_64,aarch64}-{linux,darwin}
-├───devShells 
+├───devShells
 │   └───{x86_64,aarch64}-{linux,darwin}
 │       └───{default,fhsEnv}
 ├───nixosConfigurations
-│   ├───cm3588-nas{,-cross,-uefi} 
-│   ├───nanopc-{t6,t6-lts,r6c,r6s}{,-cross,-uefi} 
+│   ├───cm3588-nas{,-cross,-uefi}
+│   ├───nanopc-{t6,t6-lts,r6c,r6s}{,-cross,-uefi}
 │   ├───orangepi5{,b,plus,pro}{,-cross,-uefi}
 │   ├───rock5a{,-cross,-uefi}
 ├───nixosModules
@@ -111,7 +1284,7 @@ meant that I had a newer kernel that also had all the hardware capabilities...
 ~$@!$%*~. Apparently newer kernels support better features without all this
 fuckery. See [[https://blog.armbian.com/github-highlights-41/][Armbian Weekly Digest 9/7/2026]]
 
-*** Using the flake
+** Using the flake
 
 The =sdImage= and =rawEfiImage= outputs all hardcode UUID ... see below about
 =rootPartitionUUID=.
@@ -141,7 +1314,7 @@ the rk3588 configuration in one place is actually what you need, I guess.
 pgrep -fa qemu | sed -E 's/ -/\n   -/g'
 #+end_src
 
-**** Some difficult aspects, for me. 
+*** Some difficult aspects, for me.
 
 I kept going in circles:
 
@@ -161,7 +1334,7 @@ I kept going in circles:
 I finally created a separate project to simplify things, since i want my network
 to be distinct anyways.
 
-**** Feeding the pets
+*** Feeding the pets
 
 For me, these are definitely pets, not cattle
 
@@ -208,3 +1381,14 @@ For me, these are definitely pets, not cattle
     target, then even cloud config would give you the tools needed to shove SSH
     into a box (which is the most fucking annoying thing to need to do as a
     "poor bare metal tiny tim")
+
+* TLDR
+
+#+begin_quote
+Never buy an ARM-based PoS wonder-widget packed full of proprietary garbage
+that's suspiciously underpriced. This thing has been out for like 5 years and
+maybe the worst possible thing that could happen: suddenly, I actually have ONNX
+problems.
+#+end_quote
+
+Well... maybe this is changing.
