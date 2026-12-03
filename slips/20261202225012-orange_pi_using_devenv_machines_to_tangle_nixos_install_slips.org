@@ -1,7 +1,7 @@
 :PROPERTIES:
 :ID:       78befd0e-e1af-46a2-a809-def3a30cef54
 :END:
-#+TITLE: Orange Pi: Using Devenv Machines To Tangle NixOS Install                                                                                                                                                                                                                                                   @slips                                                 
+#+TITLE: Orange Pi: Using Devenv Machines To Tangle NixOS Install
 #+CATEGORY: slips
 #+TAGS:
 
@@ -12,6 +12,7 @@
 + [[id:c7f61376-ac64-4ae6-98b9-123599cf7490][Guix Bootloader: U-Boot]]
 + [[id:95146708-4046-4cdb-a5df-e15594f17733][Bootloader]]
 + [[id:708d6f59-64ad-473a-bfbb-58d663bde4f0][IoT]]
++ [[id:e6098ba9-dcc4-444f-9e90-47f196a28ed6][Orange Pi: Using Devenv Machines To Manage NixOS Install]]
 
 * Resources
 
@@ -29,3 +30,1034 @@ verbose to setup... but whatever.
 ** Tangle
 
 Don't tangle... detangle! Just trust me bro
+
+
+
+** Just
+
+#+begin_src just :tangle Justfile
+# generates SSH keys
+
+ssproject := `tomlq '.project.name' secretspec.toml`
+ssdevmach := 'devmach'
+ssdevmachfiles := ".secrets/" + ssproject + "/" + ssdevmach
+
+# ..... just logged swapping the host keys lol ... and i guess passwords =/
+ss-mach-check:
+    secretspec check --profile "{{ ssdevmach }}"
+ss-mach-pubgen:
+    ssh-keygen -y -f "{{ ssdevmachfiles }}/MACH_INSTALL_KEY" >  "{{ ssdevmachfiles }}/MACH_INSTALL_KEY.pub"
+    ssh-keygen -y -f "{{ ssdevmachfiles }}/MACH_DEPLOY_KEY" >  "{{ ssdevmachfiles }}/MACH_DEPLOY_KEY.pub"
+
+devenv-install-theia:
+    devenv machines install --secretspec-profile="{{ ssdevmach }}"
+
+# reboot with `reset`
+uartdt:=`date +%Y%m%d-%H%M%S`
+uarttype:='uart'
+
+baud := '1500000'
+ttydev := 'USB0'
+uart-mini type=uarttype:
+    minicom -b "{{ baud }}" -D "/dev/tty{{ ttydev }}"
+uart-mini-log type=uarttype dt=uartdt:
+    minicom -b "{{ baud }}" -D "/dev/tty{{ ttydev }}" -C "log/uart/{{ type }}.{{ dt }}.log"
+uart-screen type=uarttype:
+    screen "/dev/tty{{ ttydev }}" "{{ baud }}"
+uart-screen-log type=uarttype dt=uartdt:
+    screen -L -Logfile "log/uart/{{ type }}.{{ dt }}.log" "/dev/tty{{ ttydev }}" "{{ baud }}"
+#+end_src
+
+** Devenv
+
+*** Secretspec
+
+#+begin_src toml :tangle secretspec.toml :comments no
+#:schema https://secretspec.dev/schema/secretspec.schema.json
+[project]
+name = "frcnixos-test"
+revision = "1.0"
+
+[providers]
+devmach = "file:./.secrets"
+# TODO: sopsmac = "sops:./.secrets"
+
+[profiles.default]
+FOO = { description = "placeholder", required = false }
+
+[profiles.devmach]
+MACH_INSTALL_KEY = { description = "Machines Install Key", type = "ssh_private_key", generate = true, providers = ["devmach"], as_path = true }
+MACH_DEPLOY_KEY = { description = "Machines Deploy Key", type = "ssh_private_key", generate = true, providers = ["devmach"], as_path = true }
+THEIA_HOST_KEY = { description = "Theia Host Key", type = "ssh_private_key", generate = true, providers = ["devmach"], as_path = true }
+#+end_src
+
+Declaring =.secretspec.enable= in =devenv.yaml= requires that the development
+environment exists.
+
+**** Misc
+
+Errors out unless all dependencies are generated
+
+#+begin_example toml
+MACH_INSTALL_PUB = {
+  description = "Machines Install Pubkey",
+  type = "command",
+  generate = {
+    command = "secretspec get MACH_INSTALL_KEY | ssh-keygen -y -f /dev/stdin"
+  },
+  providers = ["devmach"]
+}
+#+end_example
+
+Results in infinite loop? I think
+
+#+begin_example toml
+MACH_INSTALL_PUB = {
+  description = "Machines Install Pubkey",
+  type = "command",
+  generate = {
+    command = "secretspec run --profile devmach -- sh -c 'ssh-keygen -y -f $MACH_INSTALL_KEY'"
+  },
+  providers = ["devmach"]
+}
+#+end_example
+
+Careful with generation (not intended to be used this way...)
+
+*** SSH
+
+#+begin_src ssh-config
+Include ~/.ssh/config
+
+Host theia
+  IdentitiesOnly yes
+  User dc
+  IdentityFile /home/dc/.ssh/dc/id_ed25519.EB6D4B2FBECF991C.pub
+  # IdentityFile nix/machines/install.ed25519.pub
+
+Host theiainstall
+  IdentitiesOnly yes
+  User root
+  IdentityFile .secrets/frcnixos-test/devmach/MACH_INSTALL_KEY
+  # IdentityFile nix/machines/install.ed25519.pub
+
+Host theiadeploy
+  IdentitiesOnly yes
+  User root
+  IdentityFile .secrets/frcnixos-test/devmach/MACH_DEPLOY_KEY
+  IdentityFile .secrets/frcnixos-test/devmach/MACH_INSTALL_KEY
+  # IdentityFile nix/machines/deploy.ed25519.pub
+#+end_src
+
+*** Machines Keys
+
++ installs require root access -- or otherwise require passwordless sudo. I'm
+  not 100% sure on what the exact constraints are, yet.
+
+*** Config
+
+#+begin_src nix :tangle devenv.nix
+{
+  pkgs,
+  lib,
+  config,
+  inputs,
+  ...
+}: {
+  # https://github.com/meillaya/kernscope/blob/1c69ae251e3c22c3189d8a2e04cc5b15ea8624c6/devenv.nix
+
+  # https://devenv.sh/packages
+  packages = [
+    pkgs.git
+    pkgs.just
+    pkgs.pkg-config
+    pkgs.libxml2
+    pkgs.jq
+    # pkgs.yq-go
+    pkgs.yq
+    # pkgs.tomlq
+
+    pkgs.minicom
+    pkgs.secretspec
+  ];
+  # languages.python.enable = true;
+  #   languages.python = {
+  # }
+
+  # https://devenv.sh/processes/
+  # processes.dev.exec = "${lib.getExe pkgs.watchexec} -n -- ls -la";
+
+  scripts.hello.exec = ''
+    echo hello from $GREET
+  '';
+
+  enterShell = ''
+    hello
+    git --version
+  '';
+
+  # tasks = {
+  #   "myproj:setup".exec = "mytool build";
+  #   "devenv:enterShell".after = [ "myproj:setup" ];
+  # };
+
+  enterTest = ''
+    echo "Running tests"
+    git --version | grep --color=auto "${pkgs.git.version}"
+  '';
+
+  # git-hooks.hooks = {
+  #   clippy = {
+  #     enable = true;
+  #     settings.offline = false;
+  #     extraPackages = [ pkgs.openssl ];
+  #   };
+  # };
+  # git-hooks.settings.rust.cargoManifestPath = "./Cargo.toml";
+
+  machines = {
+
+    # no idea if this still works: 6+ hours to build kernel (on install)
+    theia-vendor = let
+      targetSystem = "aarch64-linux";
+      pkgsKernel = import inputs.nixpkgs { system = targetSystem; };
+    in {
+      system = targetSystem;
+
+      # target.host = "root@theiainstall";
+      target.host = "root@theiadeploy";
+      target.sshOpts = [
+        "-F"
+        ".ssh/config"
+        "-o"
+        "IdentitiesOnly=yes"
+      ];
+      install.copyHostKeys = true;
+      nixos = {
+        _module.args.rk3588 = { # (vendor)
+          inherit (inputs) nixpkgs;
+          inherit pkgsKernel;
+        };
+        imports = [
+          inputs.nixos-rk3588.nixosModules.boards.orangepi5plus.core # (vendor)
+          ./nix/machines/theia/boot-vendor.nix
+          ./nix/machines/theia/configuration.nix
+        ];
+      };
+    };
+
+    theia-upstream = let
+      targetSystem = "aarch64-linux";
+    in {
+      system = targetSystem;
+
+      # target.host = "root@theiainstall";
+      target.host = "root@theiadeploy";
+      target.sshOpts = [
+        "-F"
+        ".ssh/config"
+        "-o"
+        "IdentitiesOnly=yes"
+      ];
+      install.copyHostKeys = true;
+      hardware.facter = ".machines/theia/facter.armbian-7.3.6.json";
+      nixos = {
+        imports = [
+          ./nix/machines/theia/boot-upstream.nix
+          ./nix/machines/theia/configuration.nix
+        ];
+      };
+    };
+  };
+}
+#+end_src
+
+TODO
+
+#+begin_example nix
+# TODO gen pubkey via just (not secretspec), move to nix/machines/theia
+# TODO this should really not go here
+# install.extraFiles."/root/.ssh/authorized_keys".source = "nix/machines/deploy.ed25519.pub";
+
+# install.extraFiles."/root/.ssh/authorized_keys" = {
+#   source = "nix/machines/deploy.ed25519.pub";
+#   mode = "0644";
+#   owner = "0:0";
+# };
+
+# install.secrets = {
+#   "/var/lib/sops-nix/key.123.txt" = {
+#     secret = "FOOBAR_AGE_KEY";
+#     owner = "0:0";
+#     mode = "0600";
+#   }
+# }
+#+end_example
+
+** Machines
+
+*** OrangePi
+
+Needs to install as root in order for =kexec= to work
+
+**** Vendor vs Upstream
+
+#+begin_src nix :tangle nix/machines/theia/configuration.nix :mkdirp yes
+{
+  pkgs,
+  lib,
+  inputs,
+  config,
+  ...
+}:
+{
+  imports = [
+    ../nix.nix
+    ../serial.nix
+    ../ssh.nix
+    ../tools.nix
+
+    ./disko.nix
+    ./net.nix
+    ./ssh.nix
+    ./term.nix
+    ../users/dc.nix
+    # ./users.nix
+  ];
+
+  networking.hostName = "theia";
+  time.timeZone = "America/New_York";
+  i18n.defaultLocale = "en_US.UTF-8";
+
+  services.speechd.enable = false; # too many deps
+
+  # # common kernel params
+  boot.kernelParams = [
+      "rootwait"
+      "rootdelay=10"
+
+      "earlycon" # enable console/UART early
+      "consoleblank=0" # disable console blanking(screen saver)
+      "console=ttyS2,1500000"
+      "console=tty1" # HDMI
+
+      "cgroup_enable=cpuset"
+      "cgroup_memory=1"
+      "cgroup_enable=memory"
+      "swapaccount=1"
+
+      # these don't always wor
+      # "boot.trace"
+      # "boot.shell_on_fail"
+  ];
+
+  system.stateVersion = "26.11";
+}
+#+end_src
+
+**** Boot
+
+***** Upstream
+
+This attempts to install to an "SD Card", but if it's left on your NVMe, it may
+still boot.
+
++ Depending on references to parts/disks (by UUID or symbol), it maybe possible
+  to repack this and push it to the SPI. However, =firewarePartitionOffset=
+  implies it's maybe not simple.
+
+See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/examples/upstream-opi/sdcard.nix#L13][examples/upstream-opi/sdcard.nix#L13]] which assumes the interface from
+nixpkgs [[https://github.com/NixOS/nixpkgs/blob/658515812992f5867f211dc132b3ad154d26d5ac/nixos/modules/installer/sd-card/sd-image.nix#L37][nixos/modules/installer/sd-card/sd-image.nix#L37]].
+
+#+begin_src nix :tangle nix/machines/theia/boot-upstream.nix :mkdirp yes
+{ lib, config, pkgs, inputs, ... }: let
+  rootPartitionUUID = "12345678-0ae0-484d-9d54-1234567890ab";
+in
+{
+  boot = {
+    kernelPackages = pkgs.linuxPackages_latest;
+    kernelParams = [
+      "root=UUID=${rootPartitionUUID}"
+      "rootfstype=btrfs"
+    ];
+    consoleLogLevel = 7;
+
+    loader = {
+      grub.enable = lib.mkForce false;
+      generic-extlinux-compatible.enable = lib.mkForce true;
+    };
+    supportedFilesystems = {
+      zfs = lib.mkForce false;
+    };
+    initrd.includeDefaultModules = false;
+    initrd.availableKernelModules = [
+      # "ahci_dwc"
+      # "phy_rockchip_naneng_combphy"
+    ];
+    initrd.kernelModules = [
+      "dm_mod"
+      "mmc_block"
+      "nvme"
+    ];
+    kernelModules = [
+      # "brcmfmac"
+      # "brcmutil"
+      # "btbcm"
+      "bluetooth"
+      "hci_uart"
+      "btusb"
+    ];
+  };
+
+  environment.systemPackages = [
+    pkgs.rkmon # GPU/NPU/VPU/RGA/thermal monitor for RK3588
+  ];
+
+  hardware = {
+    enableRedistributableFirmware = true;
+    deviceTree.enable = true;
+    deviceTree.name = "rockchip/rk3588-orangepi-5-plus.dtb";
+
+    # smaller image, but needs facter.json
+    enableAllHardware = lib.mkForce false;
+  };
+
+  powerManagement.cpuFreqGovernor = "schedutil";
+}
+#+end_src
+
+Required for boot from eMMC or NVMe:
+
++ =mmc_block= and =nvme= in initrd
++ =dm_mod=
+
+#+begin_src nix
+{... }: {
+  hardware = {
+    firmware = [ "?" ]; # need intel ax210
+    wirelessRegulatoryDatabase = true;
+    bluetooth.enable = true;
+  };
+
+  networking.networkmanager.wifi.powersave = false; #?
+}
+#+end_src
+
+***** Vendor
+
+This modifies what gets set in
+=inputs.nixos-rk3588.nixosModules.boards.orangepi5plus.core=
+
+#+begin_src nix :tangle nix/machines/theia/boot-vendor.nix :mkdirp yes
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
+let
+  rootPartitionUUID = "12345678-0ae0-484d-9d54-1234567890ab";
+in
+{
+  boot = {
+    loader = {
+      grub.enable = lib.mkForce false;
+      generic-extlinux-compatible.enable = lib.mkForce true;
+    };
+
+    kernelParams = [
+      "root=UUID=${rootPartitionUUID}"
+      "rootfstype=btrfs"
+    ];
+    consoleLogLevel = 7;
+
+    # supportedFilesystems = {
+    #   zfs = lib.mkForce false; # nixos-rk3588 disables ZFS (kernel versioning constraints)
+    # };
+  };
+
+  hardware.enableRedistributableFirmware = true;
+
+  # TODO: how to specify u-boot here
+}
+#+end_src
+
+***** Installer
+
+For a better understanding of how the SD card's image needs to be set up for an
+installer, see [[https://github.com/phaitonican/orangepi5b-flake/blob/902083cbdb16eb04077ac450748811fd68b81999/hosts/orangepi5b/common.nix#L214][hosts/orangepi5b/common.nix#L214]] in phaitonicon/orangepi5b-flake
+
++ This is simpler with =ext4=, not =btrfs=. It will force specific kernel args.
++ Idk whether
++ Unless you want an SD card for an appliance (maybe with impermanence), then
+  the official ARM installer is fine
+
+#+begin_example nix
+{ config, modulesPath, ... }:
+let
+  aarch64added = [
+    "console=ttyS0,115200n8"
+    "console=ttyAMA0,115200n8"
+    "console=tty0"
+  ];
+  uboot = pkgs.ubootOrangePi5Plus;
+in
+{
+  imports = [
+    "${modulesPath}/installer/sd-card/sd-image.nix"
+    # "${modulesPath}/installer/sd-card/sd-image-aarch64.nix"
+  ];
+
+  sdImage = {
+    # inherit rootPartitionUUID;
+    compressImage = false;
+    expandOnBoot = false; # unless generating an SD Image... (see impl.)
+
+    # /dev/disk/by-label/${firmwarePartitionName}
+    firmwarePartitionName = "BOOT"; # need to ensure this matches (unless boot from SPI...)
+    firmwarePartitionOffset = 32; # needed to fit idbloader.img & u-boot.itb
+    firmwareSize = 16; # the FAT partition is unused by this board
+
+    # I'm booting from the u-boot on SPI flash anyways
+    populateFirmwareCommands = "";
+    populateRootCommands = ''
+      mkdir -p ./files/boot
+      ${config.boot.loader.generic-extlinux-compatible.populateCmd} \
+        -c ${config.system.build.toplevel} -d ./files/boot
+    '';
+
+    # The upstream-built `u-boot-rockchip.bin` combines the idbloader and the
+    # U-Boot FIT; it is written at sector 64 (32 KiB / 0x40).
+    postBuildCommands = ''
+      dd if=${uboot}/u-boot-rockchip.bin of=$img bs=512 seek=64 conv=notrunc,fsync status=none
+    '';
+  };
+
+  # fileSystems."/".fsType ...
+  # fileSystems."/".device ...
+}
+#+end_example
+
+**** Terminal
+
+#+begin_src nix :tangle nix/machines/theia/term.nix :mkdirp yes
+{ pkgs,...  }:
+{
+  users.defaultUserShell = pkgs.zsh;
+
+  programs.zsh = {
+    enable = true;
+    enableLsColors = true;
+    enableCompletion = true;
+  };
+
+  programs.bash = {
+    completion.enable = true;
+  };
+
+  programs.git = {
+    enable = true;
+    prompt.enable = true;
+    lfs.enable = true;
+  };
+
+  services.gvfs.enable = true;
+  services.udisks2.enable = true;
+
+  console = {
+    font = "Lat2-Terminus16";
+  };
+
+  services.gpm.enable = true;
+}
+#+end_src
+
+**** Networking
+
+#+begin_src nix :tangle nix/machines/theia/net.nix :mkdirp yes
+{ pkgs, config, ...}:
+{
+  networking.networkmanager.enable = true;
+  networking.networkmanager = {
+    dns = "systemd-resolved";
+  };
+
+  services.resolved.enable = true;
+  services.resolved = {
+    settings.Resolve.DNS = config.networking.nameservers;
+  };
+
+  services.avahi.enable = true;
+  services.avahi.publish.enable = true;
+
+  programs.mtr.enable = true;
+  programs.tcpdump.enable = true;
+}
+#+end_src
+
+OpenSSH
+
+#+begin_src nix :tangle nix/machines/theia/ssh.nix :mkdirp yes
+{ pkgs, ... }: {
+  services.openssh.hostKeys = [
+    {
+      bits = 4096;
+      path = "/etc/ssh/ssh_host_rsa_key";
+      type = "rsa";
+    }
+    {
+      path = "/etc/ssh/ssh_host_ed25519_key";
+      type = "ed25519";
+    }
+    {
+      type = "mldsa44-ed25519";
+      path = "/etc/ssh/ssh_host_mldsa44_ed25519_key";
+    }
+  ];
+
+  services.openssh.enable = true;
+  users.users.root.openssh.authorizedKeys.keyFiles = [
+    ../deploy.ed25519.pub
+    ../install.ed25519.pub
+  ];
+}
+#+end_src
+
+**** Disko
+
+#+begin_src nix :tangle nix/machines/theia/disko.nix :mkdirp yes
+{
+  pkgs,
+  lib,
+  inputs,
+  ...
+}:
+let
+  rootPartitionUUID = "12345678-0ae0-484d-9d54-1234567890ab";
+in
+{
+  disko.devices.disk.main = {
+    device = "/dev/disk/by-id/nvme-eui.e8238fa6bf530001001b448b4128b292";
+    type = "disk";
+    content = {
+      type = "gpt";
+      partitions = {
+        ESP = {
+          size = "512M";
+          type = "EF00";
+          content = {
+            type = "filesystem";
+            format = "vfat";
+            mountpoint = "/boot";
+            mountOptions = [ "umask=0077" ];
+          };
+        };
+        root = {
+          size = "192G";
+          uuid = rootPartitionUUID;
+          content = {
+            type = "btrfs";
+            extraArgs = [ "-f" ]; # Override existing partition
+            subvolumes = {
+              "/@" = {
+                mountpoint = "/";
+                mountOptions = [
+                  "compress=zstd"
+                ];
+              };
+              "/@/home" = {
+                mountpoint = "/home";
+                mountOptions = [
+                  "compress=zstd"
+                ];
+              };
+              "/@/nix" = {
+                mountpoint = "/nix";
+                mountOptions = [
+                  "compress=zstd"
+                  "noatime"
+                ];
+              };
+              "/@/var" = {
+                mountpoint = "/var";
+                mountOptions = [
+                  "compress=zstd"
+                  "noatime"
+                ];
+              };
+              "/@/var/cache" = {
+                mountpoint = "/var/cache";
+                mountOptions = [
+                  "compress=zstd"
+                  "noatime"
+                ];
+              };
+              "/@/var/tmp" = {
+                mountpoint = "/var/tmp";
+                mountOptions = [
+                  "compress=zstd"
+                  "noatime"
+                ];
+              };
+              "/@/var/log" = {
+                mountpoint = "/var/log";
+                mountOptions = [
+                  "compress=zstd"
+                  "noatime"
+                ];
+              };
+              "/@/gnu" = {
+                mountOptions = [
+                  "compress=zstd"
+                  "noatime"
+                ];
+                mountpoint = "/gnu";
+              };
+              "/@/swap" = {
+                mountpoint = "/.swapvol";
+                swap = {
+                  swapfile.size = "64M";
+                  swapfile2.size = "64M";
+                  swapfile2.path = "rel-path";
+                };
+              };
+            };
+          };
+        };
+      };
+    };
+  };
+
+  disko.devices.disk.emmc = {
+    device = "/dev/disk/by-id/mmc-A3V014_0xb10b87f2";
+    type = "disk";
+    content = {
+      type = "gpt";
+      partitions = {
+        data = {
+          size = "128G";
+          content = {
+            type = "filesystem";
+            format = "ext4";
+            mountpoint = "/data";
+          };
+        };
+      };
+    };
+  };
+}
+#+end_src
+
+**** Users
+
+#+begin_src nix :tangle nix/machines/users/users.nix :mkdirp yes
+{ pkgs, ... }: {
+
+  users.groups = {
+    # users = {
+    #   name = "dc";
+    #   gid = 1000;
+    # };
+  };
+
+}
+#+end_src
+
+***** dc
+
+#+begin_src nix :tangle nix/machines/users/dc.nix :mkdirp yes
+{ pkgs, lib, ... }:
+let
+  subuidOffset = 1000000;
+  userid = 1010;
+  pow = lib.fix (
+    self: base: power:
+    if power != 0 then base * (self base (power - 1)) else 1
+  );
+in
+{
+  users.users.dc = {
+    uid = userid;
+    # TODO: generate password: mkpasswd -m scrypt
+    # password = builtins.warn "Please change the password in configuration.nix!" "TODO";
+
+    # group = "dc";
+    group = "users"; # uid == 100
+    extraGroups = [
+      "wheel"
+      "podman"
+      "networkmanager"
+      "docker"
+      "i2c"
+      "audio"
+      "plugdev"
+      "render"
+      "video"
+    ];
+    isNormalUser = true;
+    # continue running containers after logout
+    linger = true;
+
+    openssh.authorizedKeys.keys = [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAb9WIuASHRVkpqpF5tT5AZoOw5lqlY/ycx1UqsWQH7W"
+    ];
+
+    subUidRanges = [
+      {
+        startUid = subuidOffset + (userid * (pow 2 16));
+        count = 65536;
+      }
+    ];
+    subGidRanges = [
+      {
+        startGid = subuidOffset + (userid * (pow 2 16));
+        count = 65536;
+      }
+    ];
+  };
+}
+#+end_src
+
+*** Shared
+
+**** Subuid
+
+#+begin_src nix :tangle nix/lib/subuid.nix :mkdirp yes
+{ pkgs, lib, ...  }: let
+  pow = lib.fix (self: base: power:
+    if power != 0 then base * (self base (power - 1)) else 1);
+in
+{
+
+}
+#+end_src
+
+
+**** Nix
+
+Nix
+
+#+begin_src nix :tangle nix/machines/nix.nix :mkdirp yes
+{ pkgs, lib, ...  }:
+{
+  # nix-store --gc --print-roots
+  nix.gc = {
+    automatic = false; # use nh clean
+    options = "--delete-older-than 30d";
+    persistent = true;
+    randomizedDelaySec = "60min";
+  };
+  nix.settings = {
+    auto-optimise-store = true;
+
+    connect-timeout = 5;
+    log-lines = 25;
+    # min-free = 128000000; # 128MB
+    # max-free = 1000000000; # 1GB
+
+    experimental-features = lib.mkDefault [
+      "nix-command"
+      "flakes"
+    ];
+
+    builders-use-substitutes = true;
+    fallback = true;
+
+    allowed-users = [
+      "root"
+      "@wheel"
+      "@builders"
+    ];
+    trusted-users = [ "@wheel" ]; # root was implicit here
+    substituters = [
+      "https://hyprland.cachix.org"
+      "https://cache.nixos.org"
+      "https://nix-community.cachix.org"
+    ];
+    trusted-substituters = [
+      "https://hyprland.cachix.org"
+      "https://cache.nixos.org"
+      "https://nix-community.cachix.org"
+    ];
+    trusted-public-keys = [
+      "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
+      "hyprland.cachix.org-1:a7pgxzMz7+chwVL3/pzj6jIBMioiJM7ypFP8PwtkuGc="
+    ];
+  };
+}
+#+end_src
+
+**** Serial
+
+Serial
+
+#+begin_src nix :tangle nix/machines/serial.nix
+{ ... }:
+{
+  # i2c
+  services.ddccontrol.enable = true;
+  boot.kernelModules = [ "i2c_dev" ];
+  users.groups.i2c = { };
+}
+#+end_src
+
+
+**** SSH
+
+#+begin_src nix :tangle nix/machines/ssh.nix :mkdirp yes
+{ pkgs, ... }:
+{
+  # https://ryanseipp.com/post/nixos-secure-ssh/
+  # ensure it binds to a specific ip/interface (not 0.0.0.0)
+  services.openssh = {
+    enable = true;
+    settings = {
+      PasswordAuthentication = false;
+      X11Forwarding = false;
+
+      # PermitRootLogin = "no";
+      PermitRootLogin = "yes";
+
+      Ciphers = [
+        "chacha20-poly1305@openssh.com"
+        "aes256-gcm@openssh.com"
+        # "aes128-gcm@openssh.com"
+        # "aes256-ctr"
+        # "aes192-ctr"
+        # "aes128-ctr"
+      ];
+      Macs = [
+        "hmac-sha2-512-etm@openssh.com"
+        "hmac-sha2-256-etm@openssh.com"
+        # "umac-128-etm@openssh.com"
+      ];
+      KexAlgorithms = [
+        "mlkem768x25519-sha256"
+        "sntrup761x25519-sha512"
+        "sntrup761x25519-sha512@openssh.com"
+        # - drduh/yubikey-guide advises adding this to fix issue with openssh8.9/9.0
+        # - maybe key restrictions https://www.openssh.org/agent-restrict.html
+        "curve25519-sha256"
+        "curve25519-sha256@libssh.org"
+        "diffie-hellman-group-exchange-sha256"
+      ];
+    };
+
+    # SSH defaults for HostKeyAlgorithms, but prefer:
+    #
+    # - (ed25519 > rsa > ecdsa)
+    # - (cert > sk-cert > key > sk-key)
+    extraConfig = ''
+      ClientAliveCountMax 0
+      ClientAliveInterval 300
+
+      AllowTcpForwarding yes
+      # AllowAgentForwarding no
+      # MaxAuthTries 3
+      MaxSessions 4
+      # TCPKeepAlive no
+
+      HostKeyAlgorithms \
+      ssh-ed25519-cert-v01@openssh.com,\
+      rsa-sha2-512-cert-v01@openssh.com,\
+      rsa-sha2-256-cert-v01@openssh.com,\
+      ecdsa-sha2-nistp256-cert-v01@openssh.com,\
+      ecdsa-sha2-nistp384-cert-v01@openssh.com,\
+      ecdsa-sha2-nistp521-cert-v01@openssh.com,\
+      sk-ssh-ed25519-cert-v01@openssh.com,\
+      sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,\
+      ssh-ed25519,\
+      rsa-sha2-512,rsa-sha2-256,\
+      ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,\
+      sk-ecdsa-sha2-nistp256@openssh.com,\
+      sk-ssh-ed25519@openssh.com
+    '';
+  };
+}
+#+end_src
+
+**** Basic Tools
+
+#+begin_src nix :tangle nix/machines/tools.nix :mkdirp yes
+{ pkgs, ... }:
+{
+  environment.systemPackages = with pkgs; [
+    fastfetch
+    lm_sensors
+
+    mtdutils
+    i2c-tools
+
+    # no gui yet
+    # emacs
+    # neovim
+
+    vim
+    btop
+    tmux
+    minicom
+    screen
+    socat
+    
+    gnumake
+    gdb
+
+    ripgrep
+    fd
+
+    p7zip
+    unzip
+    zip
+
+    # disk utils
+    w3m-nographics
+    testdisk
+    ms-sys
+    efibootmgr
+    efivar
+    parted
+    gptfdisk
+    ddrescue
+    ccrypt
+    cryptsetup
+    fuse3
+    sshfs-fuse
+    btrfs-progs
+    btrfs-list
+    
+    sdparm
+    hdparm
+    smartmontools
+    pciutils
+    usbutils
+    nvme-cli
+    # diskonaut-ng
+
+    tree
+    # nixd
+    # nh
+    # nixfmt
+    jq
+    yq
+    jc
+    sqlite
+
+    pass
+    age
+    # age-plugin-yubikey
+    # age-plugin-tpm
+    # agenix-cli
+    sops
+
+    # pgpdump
+    yubikey-manager
+    yubikey-personalization
+    yubico-piv-tool
+    ent
+    pwgen
+    rng-tools
+    cfssl
+    pcsc-tools
+  ];
+}
+#+end_src
