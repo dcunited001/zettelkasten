@@ -37,8 +37,8 @@
 ** Topics
 *** Template Vars
 
-| {{ config_root }}   | current =mise.toml='s relative path            |
-| {{ monorepo_root }} | mark with =monorepo_root = true=               |
+| {{ config_root }}   | current =mise.toml='s relative path |
+| {{ monorepo_root }} | mark with =monorepo_root = true=    |
 
 * Topics
 ** Basics
@@ -63,9 +63,178 @@ devenv shell
 devenv up
 #+end_src
 
+** Hooks
+
+*** Running manually
+
+Runs from top-level =devenv.nix=, even when inside subdirectory
+
++ =devenv test= also trigger hooks before it runs =devenv:enterTest= task
+  - this is part of the intended DI/DX workflow
+  - i've never really used =nix flake check=... so idk
+
+See [[https://github.com/cachix/devenv/blob/9efde4a36d7d36806475c5582de12e248de6fdba/src/modules/integrations/git-hooks.nix#L24][src/modules/integrations/git-hooks.nix#L24]] for task setup
+    
+#+begin_src shell
+PREK_CONFIG=.pre-commit-config.yaml
+PREK=/nix/store/....5.10/bin/prek
+#+end_src
+
+These are equivalent in effect, but not in evaluation environment
+
+#+begin_src shell
+# manually call `prek`
+${PREK} run -a -c ${config_path}
+
+# triggers a python wrapper to run .git/hooks/pre-commit
+devenv tasks run devenv:git-hooks:run
+
+# from the git interface
+git hook run pre-commit
+#+end_src
+
+*** Configuration
+
+**** Templates
+
+devenv allows adding a git remote's =devenv.nix= to inputs, which can contain
+modular definitions for hooks (like nix-based "smart templates").
+
++ If this is properly pinned in dependent private projects, then this is a
+  decent way to defined sets of hooks/configs that several projects can share
++ for public projects, this is less clean (it adds additional inputs for a few
+  lines of config)
++ This can be messy to maintain as projects/hooks/preferences drift. One can
+  select the effects of the input's modules using =devenv repl= or by other means,
+  probably without adding the input itself.
+
+I just really need the lists of tools that I selected to be defined somewhere.
+Managing drift between projects later on is ... meh. it really doesn't get any
+better with more moving parts.
+*** Per-Lang
+Remembering these for later...
+**** Mental Illnesses
+
+| ansible      | doc              | js/ts    | md           | php          | fisher-price        | noshell  | idk   |
+|--------------+------------------+----------+--------------+--------------+---------------------+----------+-------|
+| ~ansible-lint~ | lychee           | ~biome~    | ~markdownlint~ | php-cs-fixer | no-commit-to-branch | nu-check | regal |
+|              | mkdocs-linkcheck | denofmt  | ~mdl~          | phpcbf       |                     | nu-lint  |       |
+|              | typos            | denolint | rumdl        | phpcs        |                     | nufmt    |       |
+|              | vale             | eslint   |              | phpstan      |                     |          |       |
+|              |                  | prettier |              | psalm        |                     |          |       |
+|              |                  | oxfmt    |              |              |                     |          |       |
+|              |                  | oxlint   |              |              |                     |          |       |
+
+Misc
+
+| json               | yaml     | toml | tooling             | other              | latex       | Lua    | r    |
+|--------------------+----------+------+---------------------+--------------------+-------------+--------+------|
+| pretty-format-json | yamlfmt  |      | ~convco~              | hledger-fmt        | latexindent | ~lua-ls~ | rome |
+|                    | yamllint |      | ~eclint~              | ~promtool-rules~     | lacheck     |        |      |
+|                    |          |      | ~ripsecrets~          | ~sort-file-contents~ |             |        |      |
+|                    |          |      | ~woodpecker-cli-lint~ |                    |             |        |      |
+
+
+**** Real Languages
+
+Langs
+
+| c/c++        | elixir | go      | haskell  | java               | nix           | ocaml    | python     | rust    | shell |
+|--------------+--------+---------+----------+--------------------+---------------+----------+------------+---------+-------|
+| ~cmake-format~ | credo  | golines | fourmolu | ~google-java-format~ | alejandra     | dune-fmt | ~black~      | ~clippy~  | ~shfmt~ |
+| headache     |        | gotest  | hlint    |                    | ~autoflake~     |          | flake8     |         |       |
+|              |        | revive  | hpack    |                    | cabal2nix     |          | ~flynt~      |         |       |
+|              |        |         | ormolu   |                    | ~deadnix~       |          | ~isort~      | rustfmt |       |
+|              |        |         |          |                    | nixf-diagnose |          | ~mypy~       |         |       |
+|              |        |         |          |                    | ~nixfmt~        |          | nbstripout |         |       |
+|              |        |         |          |                    | treefmt       |          | pylint     |         |       |
+|              |        |         |          |                    |               |          | pyright    |         |       |
+|              |        |         |          |                    |               |          | ~pyupgrade~  |         |       |
+|              |        |         |          |                    |               |          | ~uv-export~  |         |       |
+
+*** Selected
+
++ TODO: finish mocking these out.
+**** Python
+
+#+begin_src nix
+{
+  ty.enable = true;
+  flynt.enable = true; # sometimes
+  isort.enable = true; # ALWAYS
+
+  # maybe
+  black.enable = true; # or ty/flake8?
+  mypy.enable = true;  # maybe
+  nbstripout.enable = false; # (strips output from jupyter notebooks)
+  uv-export.enable = true # requires some config
+
+  # no
+  pyright.enable = false;
+  pylint.enable = false;
+}
+#+end_src
+
+**** Typescript
+
+#+begin_src nix
+{
+  biome.enable = true;    # if that's still what the cool kids do
+  eslint.enable = true;   # maybe idk if i need it
+  prettier.enable = false; # hell no
+}
+#+end_src
+
+**** Markdown/Docs
+
+#+begin_src nix
+{
+  # maybe
+  proselint.enable = true; # maybe
+  lychee.enable = true; #link checker
+  mkdocs-linkcheck.enable = false; # maybe idk
+  vale.enable = true;
+}
+#+end_src
+
+
+**** Config
+
+#+begin_src nix
+
+#+end_src
+
+**** Nix
+
+#+begin_src nix
+{
+  treefmt.enable = true;
+  deadnix.enable = true;
+  deadnix.edit = false;   # would really like to know
+
+  # maybe
+  alejandra.enable = true; # idk really
+  statix.enable = true
+    
+  # no
+  nil.enable = false
+}
+#+end_src
+
+
+*** Linters
+
+I would basically never otherwise know what these are
+
+#+begin_src shell :results output verbatim
+u="https://raw.githubusercontent.com/cachix/git-hooks.nix/refs/heads/master/modules/hooks.nix"
+curl -sq "$u" | grep '= mkOption'
+#+end_src
 ** Features
 
 *** Proxies
+
++ See [[https://github.com/cachix/devenv/blob/main/examples/mkcert/devenv.nix][examples/mkcert/devenv.nix]]
 
 **** filosottile/mkcert
 
@@ -167,6 +336,165 @@ links only that output.
 If you relied on another output being in the profile, add it to packages
 explicitly, for example =pkgs.openssl.doc=.
 #+end_quote
+** Services
+
+Services will bind to all addresses on the machine (ipv4 + ipv6)
+
++ https://[::]:9000/
++ https://127.0.0.1:9000/
+
+Generally set =strict_ports: true=, so =devenv up -d= fails if ports can't be
+allocated
+
+*** Keycloak
+
+=services.keycloak.settings.database= can be =dev-mem= or =dev-file=
+
+| dev-mem  | memory                       | can't use keycloak realms |
+| dev-file | somewhere in .devenv's state |                           |
+
+**** Configuration
+
+Basic
+
+#+begin_src nix
+  services.keycloak.enable = true;
+  services.keycloak.settings = {
+    # http-port = 8998;
+    https-port = 8999;
+    # management-port = 9000; # default
+  };
+
+  #  afaik, can't modify processes.keycloak, if setting services.keycloak
+#+end_src
+
+This gets you:
+
+#+begin_src nix
+{
+  devenv.config.services.keycloak = {
+    database = { type = "dev-file"; };
+    enable = true;
+    initialAdminPassword = "admin";
+    package = «derivation /nix/store/...-keycloak-26.8.2.drv»;
+    plugins = [ ];
+    processes = { exportRealms = true; };
+    realms = { };
+    scripts = { exportRealm = true; };
+    settings = {
+      db = "dev-file";
+      health-enabled = true;
+      hostname = "localhost";
+      http-enabled = true;
+      http-host = "::";
+      http-management-relative-path = "/";
+      http-port = 8080;
+      http-relative-path = "/";
+      https-certificate-file = "/nix/store/...-dev-ssl-cert-1.0/ssl-cert.crt";
+      https-certificate-key-file = "/nix/store/...-dev-ssl-cert-1.0/ssl-cert.key";
+      https-port = 8999;
+      log-console-level = "info";
+      log-level = "info";
+    };
+    sslCertificate = null;
+    sslCertificateKey = null;
+  };
+}
+#+end_src
+
+Which modifies =devenv.config.processes.keycloak=
+
+#+begin_src nix
+{
+  devenv.config.processes.keycloak = {
+    after = [ ];
+    before = [ ];
+    cwd = null;
+    env = { };
+    exec = "/nix/store/...-keycloak-start/bin/keycloak-start";
+    linux = {
+      capabilities = [ ];
+    };
+    listen = [ ];
+    ports = {
+      http = {
+        allocate = 8080;
+        proxy = { hostname = null; };
+        value = 8080;
+      };
+      https = {
+        allocate = 8999;
+        proxy = { hostname = null; };
+        value = 8999;
+      };
+      management = {
+        allocate = 9000;
+        proxy = { hostname = null; };
+        value = 9000;
+      };
+    };
+    process-compose = «repeated»;
+    proxy = {
+      hostname = null;
+      https = { enable = false; };
+    };
+    ready = {
+      exec = "/nix/store/...-keycloak-health/bin/keycloak-health";
+      failure_threshold = 20;
+      http = { get = null; };
+      initial_delay = 20;
+      notify = false;
+      period = 10;
+      probe_timeout = 4;
+      success_threshold = 1;
+      timeout = null;
+    };
+    restart = {
+      max = 5;
+      on = "on_failure";
+      window = null;
+    };
+    shutdown = {
+      grace = 5;
+      signal = 15;
+    };
+    start = { enable = true; };
+    supervisionMode = "native";
+    watch = {
+      extensions = [ ];
+      ignore = [ ];
+      paths = [ ];
+    };
+    watchdog = null;
+  };
+}
+#+end_src
+*** Telemetry
+
+**** Prometheus
+
+**** opentelemetry-collector
+
++ See [[https://github.com/cachix/devenv/blob/main/examples/opentelemetry-collector/devenv.nix][examples/opentelemetry-collector/devenv.nix]]
+
+*** Databases
+
++ services.adminer.{listen,enable} :: administer mysql, postgresql, sqlite3,
+  mssql, oracle.
+
+*** IoT
+
+**** NATS
+
++ See [[https://github.com/cachix/devenv/blob/main/examples/nats/devenv.nix][examples/nats/devenv.nix]]. add healthcheck endpoints to opentelemetry
+  or prometheus config 
+
+**** MQTT
+
++ [[https://github.com/torilabs/mqtt-prometheus-exporter][torilabs/mqtt-prometheus-exporter]]
++ [[https://github.com/kpetremann/mqtt-exporter][kpetremann/mqtt-exporter]]
+
+
 
 ** Projects
 
