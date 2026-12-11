@@ -96,6 +96,53 @@ EOF
 
 ** Topics
 
+*** From Another Distro :llmcontent:
+
+Check the journal.
+
+#+begin_src shell
+sdroot=/mnt/sdcard
+journalroot="$sdroot/var/log/journal"
+
+for f in $(find "$journalroot" -name 'system*' -type f ); do
+    journalctl --no-pager -b -p7 -r -i "$f";
+done | cat # more or less
+#+end_src
+
+Check for =apt= and =dpkg= transactions.
+
+#+begin_src shell
+# paths
+sdroot=/mnt/sdcard
+dpkgroot="$sdroot/var/lib/dpkg"
+aptroot="$sdroot/var/lib/apt"
+
+# dpkg awk
+dpkglist='/^Package:/ {pkg=$2} /^Status: install ok installed/ {print pkg}'
+dpkglistver='/^Package:/ {pkg=$2} /^Status:/ {stat=$0} /^Version:/ && stat ~ /install ok installed/ {print pkg, $2}'
+
+awk "$dpkglist" "$dpkgroot/status"
+awk "$dpkglistver" "$dpkgroot/status"
+
+# apt awk/grep
+aptstates='/^Package:/ {pkg=$2} /^Auto-Installed: 0/ {print pkg}'
+aptlogs="^(Start-Date|Commandline|Install):"
+
+# list manually installed packages
+awk "$aptstates" "$aptroot/extended_states"
+
+# list apt install history
+grep
+#+end_src
+
+Or using =dpkg-query=:
+
+#+begin_src shell
+nix shell nixpkgs#dpkg
+dpkg-query --admindir="$dpkgroot" -W -f='${Status}\t${Package}\t${Version}\n' \
+    | grep "^install ok installed" | cut -f2,3
+#+end_src
+
 *** Caching
 
 
