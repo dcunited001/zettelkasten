@@ -33,7 +33,6 @@
 + See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/examples/mali-opencl/README.md?plain=1#L31][examples/mali-opencl]] from 0x0013's fork. GPU firmware
 + See [[https://github.com/0x0013/nixos-rk3588/blob/rkr7.2-pr-integration/modules/boards/base.nix#L5][modules/boards/base.nix]] for supported FS/modules in early boot stages
 
-
 ** Devenv
 
 See [[https://github.com/cachix/devenv/pull/3375][cachix/devenv#3375]] and [[https://github.com/cachix/devenv/tree/machines-cloud-images/examples/machine-images][examples/machine-images]]
@@ -134,6 +133,29 @@ org.nixos.nixos-init.v1:
     - nosuid
   sh_binary: /nix/store/x5b3k5pnynrjijw5bzvqrcbdhi5p81d3-bash-interactive-5.3p20/bin/sh
 #+end_example
+** Cross Compilation
+
+Some commands like =devenv check= will fail. This and =devenv repl= are useful to
+ensure the state of things is nice before running an install. Some derivations
+in the =repl= may fail.
+
+#+begin_quote
+This isn't a problem. How =devenv= is transparently managing local/remote builds &
+installs is like alien technology ISTG.
+#+end_quote
+
+*** From Nixos
+
+The local workstation needs =boot.binfmt.emulatedSystems = [ "aarch64-linux" ];=
+in order to build for =devenv machine install $remote_arm_host=. This may require
+restart of the build host
+
+*** From FHS
+
+Dammit. I'm on this arch laptop and idk. I do have two ARM hosts now though.
+
+*** TODO Remote Builders
+
 * Issues
 
 ** Nixos
@@ -184,6 +206,37 @@ nixpkgs.config = {
 #+end_example
 
 ** Devenv
+*** Prep Debian ARM
+
+#+begin_src shell
+sh <(curl -L https://nixos.org/nix/install) --daemon
+. /etc/profile.d/nix.sh
+
+# then generate the facter.json and grab it
+nix run --option experimental-features "nix-command flakes" nixpkgs#nixos-facter -- -o facter.json
+#+end_src
+
+With =just=
+
+#+begin_src just :tangle Justfile
+# test with `just -n devenv-install-factor-genfhs $(hostname)` # lol
+installhost := "theia"
+factergennix := '/root/.nix-profile/bin/nix' # for now (ain't nobody got time for dat)
+factergencmd := 'run --option experimental-features "nix-command flakes" nixpkgs#nixos-facter -- -o /root/facter.json'
+factergentype := 'orig'
+devenv-install-facter-genfhs host=installhost:
+    ssh -F ".ssh/config" "{{ host }}" -- {{ factergennix }} \
+      run --option experimental-features '"nix-command flakes"' 'nixpkgs#nixos-facter' -- -o /root/facter.json
+devenv-install-facter-nixfhs host=installhost:
+    ssh -F ".ssh/config" "{{ host }}" -- {{ factergennix }} \
+      --option experimental-features '"nix-command flakes"' version
+
+# use -O for legacy transfers to circumvent debian hyprland-crypt's lack of sftp-server
+devenv-install-facter-fetch host=installhost type=factergentype:
+    scp -O -F ".ssh/config" "{{ host }}:/root/facter.json" \
+      ".machines/{{ host }}/{{ type }}.facter.json"
+#+end_src
+
 *** Kexec
 
 **** On Nixos
@@ -230,7 +283,9 @@ The local workstation needs =boot.binfmt.emulatedSystems = [ "aarch64-linux" ];=
 in order to build for =devenv machine install $remote_arm_host=. This requires a
 restart IIRC (like the appimage thing).
 
-****** TODO fix remote build
+#+begin_quote
+Correction: ... maybe it does not, actually (idk i can't remember)
+#+end_quote
 
 *** SSH
 
@@ -305,6 +360,7 @@ Boot loader is somewhat handled by [[https://github.com/0x0013/nixos-rk3588/blob
 
 When using disko, you won't really know the UUID of the root partition before it
 starts though.
+
 ** Kernel
 *** Vendor
 
