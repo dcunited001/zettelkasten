@@ -565,13 +565,13 @@ NM profile example
         };
         vpn = {
           service-type = "org.freedesktop.NetworkManager.openvpn";
-          
+
           # This magic key tells the NM plugin to load your entire SOPS file
           #
           # (no it won't, LLM)
           #
           # "config" = "${config.sops.secrets.openvpn_config.path}";
-          
+
         };
       };
     };
@@ -730,6 +730,43 @@ I need my 2013 Macbook Pro to be a Media PC, but
 *** Basics
 
 ** On Arch
+*** Remote Builders
+
+**** Need to setup SSH access
+
+First, test access
+
+#+begin_src shell
+nix store info --store ssh://user@myhost
+#+end_src
+
+Trying to build an ARM image from arch, but it fails.
+
+#+begin_src shell
+echo 'trusted-users = root @wheel' | sudo tee /etc/nix/nix.custom.conf
+#+end_src
+
+However, this still fails, since the nix builder users are the ones that SSH...
+womp womp
+
+#+begin_src shell
+NIXOS_BUILDER=me@myhost
+NIXOS_SD=anywhere-rasp4b
+NIXOS_SD_SYSTEM=aarch64-linux
+nix build --builders "ssh://${NIXOS_BUILDER} ${NIXOS_SD_SYSTEM}" \
+  ".#nixosConfigurations.${NIXOS_SD}.config.system.build.sdImage"
+#+end_src
+
+"Just connect" over =ssh=, build the image, get the result, then copy:
+
+#+begin_src shell
+nix copy --from "ssh://${NIXOS_BUILDER}" "$storepath"
+#+end_src
+
+Just connect in quotes bc i can't pull =git= from my desktop over SSH... so i used
+=magit= to make a patch, copied that over, which i'll +revert later+ i'll undo
+later.
+
 *** Install
 
 #+begin_src sh :tangle .config/sh/profile.d/nix-arch.sh :shebang #!/bin/bash

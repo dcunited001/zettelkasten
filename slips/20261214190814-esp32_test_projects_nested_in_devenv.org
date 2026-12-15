@@ -1,0 +1,101 @@
+:PROPERTIES:
+:ID:       e9da2c21-9fc2-4c48-a769-5d2df00fc09a
+:END:
+#+TITLE: ESP32: Test Projects Nested In Devenv
+#+CATEGORY: slips
+#+TAGS:
+
+
+
+* Nats
+
+** Docs
+
+** Resources
+
+** Topics
+
+*** Design :llmcontent:
+
+#+begin_src plantuml :results file :file img/iot/esp32-nats1.svg
+@startuml esp32_nats_ws_failover_states
+
+@enduml
+#+end_src
+
+#+RESULTS:
+[[file:img/iot/esp32-nats1.svg]]
+
+#+begin_src plantuml :file "img/iot/esp32-nats1.png"
+@startuml esp32_nats_ws_failover_states
+skinparam state {
+  BackgroundColor #F8FAFC
+  BorderColor #334155
+  ArrowColor #1E293B
+}
+
+[*] --> Boot : Power On / Reset
+
+state Boot {
+  [*] --> LoadConfig : Read NVS (SSID, ws:// list, deviceId)
+  LoadConfig --> InitNetStack : Start esp_netif & event loop
+}
+
+Boot --> WiFiConnecting : Wi-Fi STA started
+
+state WiFiConnecting {
+  [*] --> AssocScan : Scan / Associate AP
+  AssocScan --> WaitIP : Connected to AP
+  WaitIP --> AssocScan : DHCP timeout / retry
+}
+
+WiFiConnecting --> ServerSelect : IP acquired (GOT_IP)
+
+state ServerSelect {
+  [*] --> PickEndpoint : Select next ws:// URL\n(round-robin / last-known-good)
+  PickEndpoint --> WsHandshaking : Open ws:// socket\n(esp_websocket_client)
+}
+
+state WsHandshaking {
+  [*] --> HttpUpgrade : Send HTTP GET + Upgrade: websocket
+  HttpUpgrade --> NatsInfo : 101 Switching Protocols
+  HttpUpgrade --> BackoffWait : Upgrade timeout / HTTP error
+  NatsInfo --> NatsConnect : Parse server INFO JSON
+  NatsConnect --> LivenessCheck : Send CONNECT + PING
+  LivenessCheck --> Ready : Receive PONG
+  LivenessCheck --> BackoffWait : PING timeout / socket close
+}
+
+state Ready {
+  [*] --> ActiveStream
+  ActiveStream --> ActiveStream : Publish telemetry / handle SUB\nReset missed PING counter on PONG
+  ActiveStream --> StaleSuspect : Missed PING / WS_EVENT_ERROR\nor WS_EVENT_DISCONNECTED
+  StaleSuspect --> Ready : Immediate probe PONG succeeds
+  StaleSuspect --> BackoffWait : Probe fails / link dropped
+}
+
+state BackoffWait {
+  [*] --> CalcDelay : delay = min(base * 2^attempt, max)\n+ random jitter (FreeRTOS timer)
+  CalcDelay --> ServerSelect : Timer expires
+}
+
+Ready --> Draining : Clean shutdown / OTA / sleep
+Draining --> [*] : UNSUB / close WS cleanly
+
+WiFiConnecting --> WiFiLost : Wi-Fi disconnected
+ServerSelect --> WiFiLost : Wi-Fi disconnected
+WsHandshaking --> WiFiLost : Wi-Fi disconnected
+Ready --> WiFiLost : Wi-Fi disconnected
+BackoffWait --> WiFiLost : Wi-Fi disconnected
+
+state WiFiLost {
+  [*] --> PauseNats : Suspend NATS timer & mark offline
+  PauseNats --> WiFiConnecting : Re-associate Wi-Fi
+}
+@enduml
+#+end_src
+
+#+RESULTS:
+[[file:img/iot/esp32-nats1.png]]
+
+

@@ -156,6 +156,63 @@ Dammit. I'm on this arch laptop and idk. I do have two ARM hosts now though.
 
 *** TODO Remote Builders
 
+#+begin_src shell
+# deploy/install, "but a fresh install cannot build its own system"
+devenv machines deploy --use-machines-as-builders
+#+end_src
+
+However, =target.sshOpts = [ "-F" ".ssh/config" "-o" "IdentitiesOnly=yes" ];=
+doesn't work, so:
+
++ Relevant =.ssh/config= needs to be in devenv workstation users' =~/.ssh/config=
++ IIRC =known_hosts= must be global to the user.
+
+**** Connectivity
+
+I'm trying to get =theia= (opi4) to build =eos= (debian rasp 4b) for =devenv install=
+
+Since I'm eth'd into a router with no default route, my opi4 host =theia= doesn't
+determine that this route doesn't have outbound routes.
+
++ I needed to change route priorities there.
++ On =eos= that wasn't happening.
+
+Initially getting SSH to work by =Include /path/to/devenv/proj//.ssh/config= from my
+user's config.
+
++ I'm getting three yubikey touch prompts where the first two seem to succeed.
+  The last prompt fails.
++ Changing the keys out to those in =$PROJ/.secrets= failed because these are
+  relavent paths.
++ Also needed to fix a fat-finger in the =eos= since resizing my small tdebian
++ Now =sshd= logs show login attempts at =eos= again -- not theia.
+
+
+#+begin_example
+Dec 14 21:56:55 rasp4b sshd-session[2951]: Accepted publickey for root from 192.168.1.8 port 47474 ssh2: ED25519 SHA256:3nzwQ3ZHoUg/v45VcOLpwYAq3aJk/K3komZimoV56jw
+Dec 14 21:56:55 rasp4b sshd-session[2953]: Received disconnect from 192.168.1.8 port 47474:11: disconnected by user
+Dec 14 21:56:55 rasp4b sshd-session[2953]: Disconnected from user root 192.168.1.8 port 47474
+Dec 14 21:56:55 rasp4b sshd-session[2958]: Accepted publickey for root from 192.168.1.8 port 47476 ssh2: ED25519 SHA256:3nzwQ3ZHoUg/v45VcOLpwYAq3aJk/K3komZimoV56jw
+Dec 14 21:56:55 rasp4b sshd-session[2960]: Received disconnect from 192.168.1.8 port 47476:11: disconnected by user
+Dec 14 21:56:55 rasp4b sshd-session[2960]: Disconnected from user root 192.168.1.8 port 47476
+Dec 14 21:56:55 rasp4b sshd-session[2962]: Accepted publickey for root from 192.168.1.8 port 47486 ssh2: ED25519 SHA256:3nzwQ3ZHoUg/v45VcOLpwYAq3aJk/K3komZimoV56jw
+Dec 14 21:56:55 rasp4b sshd-session[2964]: Received disconnect from 192.168.1.8 port 47486:11: disconnected by user
+Dec 14 21:56:55 rasp4b sshd-session[2964]: Disconnected from user root 192.168.1.8 port 47486
+#+end_example
+
+The devenv invocation shows:
+
+#+begin_example
+✓ Validating lock 3 files                                                                  15ms
+✓ Evaluating Nix cached                                                                    28ms
+✗ Installing eos (root@eosinstall)                                                        746ms
+  ├ ✓ Preflight check                                                                     253ms
+  └ ✓ kexec                                                                               493ms
+  × 1 machine(s) failed to install:
+    - eos: kexec failed on machines.eos — is root SSH enabled and the target reachable?
+#+end_example
+
+
 * Issues
 
 ** Nixos
